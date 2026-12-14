@@ -22,3 +22,17 @@ with sync_playwright() as pw:
     host.get_by_role('button',name='Restaurar').click()
     assert host.locator('strong').is_visible()
     print('PASS mover, minimizar e restaurar')
+    page.evaluate('void(window.job=__g1Helper.actionAuto({human:false}))')
+    page.wait_for_function('__checkFixture().zeros < 43')
+    run = page.locator('#__g1_run')
+    assert run.get_by_role('button',name='Modo compacto').count()==1
+    height = run.bounding_box()['height']
+    run.get_by_role('button',name='Modo compacto').click()
+    assert run.bounding_box()['height'] < height
+    assert '%' in run.locator('section').inner_text()
+    run.get_by_text('Pausar',exact=True).click()
+    run.get_by_role('button',name='Expandir painel').click()
+    assert run.bounding_box()['height'] == height
+    run.get_by_text('Cancelar',exact=True).click()
+    assert page.evaluate('job')['cancelled']
+    print('PASS modo compacto mantém progresso, pausa e cancelamento')

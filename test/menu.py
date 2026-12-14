@@ -31,6 +31,15 @@ with sync_playwright() as pw:
     popup.click('[data-view=history]')
     popup.get_by_text('12s', exact=True).first.wait_for()
     assert popup.locator('#history [data-event]').count()==3
+    assert popup.locator('[data-day]').count()==7
+    assert popup.locator('[data-day]').last.get_attribute('data-done')=='1'
+    popup.locator('[data-day]').last.click()
+    assert popup.locator('[data-event]').count()==3
+    popup.locator('[data-day]').first.click()
+    assert popup.locator('[data-event]').count()==0
+    popup.get_by_text('Todos os registros',exact=True).click()
+    assert popup.locator('[data-event]').count()==3
+    print('PASS calendário semanal e filtro diário')
     popup.click('[data-view=games]')
     assert popup.locator('#chips').is_visible()
     popup.click('[data-view=play]')

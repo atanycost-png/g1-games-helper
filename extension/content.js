@@ -751,6 +751,29 @@
     panel.append(header, meter, info, group);
     root.append(panel);
     window.g1Dock?.(bar, panel, 'Partida');
+    const compact = document.createElement('button');
+    compact.type = 'button';
+    compact.style.cssText = 'cursor:pointer;font:600 12px system-ui;color:#83efd4;border:none;background:none;padding:4px 6px';
+    const grip = root.querySelector('[data-grip]');
+    if (grip) grip.after(compact);
+    else header.append(compact);
+    function compactMode(on) {
+      compact.textContent = on ? 'Expandir' : 'Compacto';
+      compact.setAttribute('aria-label',on ? 'Expandir painel' : 'Modo compacto');
+      compact.setAttribute('aria-pressed',String(on));
+      info.hidden = on;
+      meter.style.display = on ? 'none' : 'block';
+      panel.style.padding = on ? '7px' : '14px';
+      panel.style.width = `min(${on ? 236 : 270}px,calc(100vw - 54px))`;
+      header.style.marginBottom = on ? '5px' : '0';
+      if (bar.isConnected) {
+        const rect = bar.getBoundingClientRect();
+        if (rect.bottom > innerHeight) bar.style.top = Math.max(0,innerHeight-rect.height)+'px';
+        if (rect.right > innerWidth) bar.style.left = Math.max(0,innerWidth-rect.width)+'px';
+      }
+    }
+    compact.onclick = () => compactMode(!info.hidden);
+    compactMode(false);
 
     function button(label, key, color, handler) {
       const el = document.createElement('button');

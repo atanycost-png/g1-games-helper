@@ -163,6 +163,12 @@ o helper de novo continua enxergando o tabuleiro como ele realmente está.
   estimativa pela média das etapas, excluindo pausas. A preparação do jogo e
   a confirmação final podem levar tempo adicional.
 
+### Prévia da próxima versão
+
+Em Histórico, o gráfico dos últimos sete dias conta as execuções concluídas de cada dia no horário local. Selecione uma data para filtrar a lista e use **Todos os registros** para voltar. Os números refletem apenas os últimos 100 registros daquele jogo.
+
+No painel flutuante, **Compacto** esconde o tempo e a barra, mantendo percentual, pausa e cancelamento. **Expandir** restaura os detalhes. Veja as [três propostas de menu](sketches/README.md) antes da integração.
+
 ## Pausar, continuar e cancelar
 
 Em **Resolver**, use a barra no canto inferior esquerdo da página. Você pode
