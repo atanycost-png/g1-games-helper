@@ -8,24 +8,17 @@
 <body>
   <div class="popup">
     <header class="top">
-      <div class="logo">🧩</div>
-      <div class="who">
-        <h1>G1 Games Helper</h1>
-        <p id="sub">detectando o jogo…</p>
-      </div>
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" fill="#65e1c1"><rect x="1" y="1" width="13" height="13" rx="4"/><rect x="1" y="18" width="13" height="13" rx="4"/><rect x="18" y="18" width="13" height="13" rx="4"/><path fill="#eef7ff" d="M24 0 32 8 24 16 16 8Z"/></svg>
+      <h1>G1 Games Helper</h1><small>v4.3</small>
     </header>
-
-    <!-- Jogo da aba atual -->
+    <nav aria-label="Menu"><button data-view="play" aria-pressed="true">Partida</button><button data-view="history">Histórico</button><button data-view="games">Jogos</button></nav>
+    <main id="play">
     <section id="card" class="card">
-      <div class="card-head">
-        <span id="ponto" class="ponto"></span>
-        <b id="jogo">—</b>
-        <span id="badge" class="badge">—</span>
-      </div>
+      <div class="status"><span id="ponto"></span><span id="sub" role="status">Detectando…</span></div>
+      <b id="jogo">—</b><span id="badge" hidden></span>
       <div id="info" class="info"></div>
-
       <div class="bloco-titulo" style="margin-top:2px">
-        <span>Como age</span><small id="acao-nota">—</small>
+        <span>Modo</span><small id="acao-nota">—</small>
       </div>
       <div class="seg" id="acoes" style="margin-bottom:9px">
         <button data-acao="assistido">Só mostrar</button>
@@ -33,9 +26,9 @@
       </div>
 
       <button id="acao" class="btn btn-primario" disabled>—</button>
-      <button class="btn btn-fantasma" style="margin-top:6px;width:100%;color:#4ecdc4" id="dica">Uma dica por vez</button>
+      <button class="btn btn-fantasma" id="dica">Pedir uma dica</button>
       <div class="linha">
-        <button id="detectar" class="btn btn-fantasma">Reler a página</button>
+        <button id="detectar" class="btn btn-fantasma">Atualizar</button>
         <button id="limpar" class="btn btn-fantasma">Limpar marcas</button>
       </div>
     </section>
@@ -60,13 +53,12 @@
       </label>
     </section>
 
-    <details class="bloco">
-      <summary>Jogos suportados</summary>
-      <div id="chips" class="chips"></div>
-    </details>
-
-    <div id="log" class="log"></div>
+    <div id="log" role="status"></div>
+    </main>
+    <section id="history" class="card" hidden></section>
+    <section id="games" hidden><div id="chips"></div></section>
   </div>
+  <script src="g1common.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

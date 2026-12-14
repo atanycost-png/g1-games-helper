@@ -76,7 +76,22 @@ do botão:
 - **Ritmo** — `Humano` (pausas e movimento naturais), `Normal` ou `Rápido`;
 - **Fechar o popup ao agir** — deixando marcado, a página recupera o foco (o G1
   pausa o jogo quando a janela perde o foco) e você acompanha o robô trabalhando;
-- **Jogos suportados** — chips; clicar abre o jogo numa aba nova.
+- **Jogos** — atalhos para abrir os jogos em uma nova aba.
+
+### Partida e Histórico (v4.3)
+
+A aba **Partida** salva o modo e o ritmo por jogo. O novo padrão é **Só mostrar**
+até escolher Resolver para aquele jogo. Arraste os painéis de dica, guia e execução
+pela faixa superior; use **−** para minimizar e **+** para restaurar.
+
+Em **Histórico**, consulte os últimos 100 registros locais do jogo atual. Cada
+registro tem tipo, data e duração, sem respostas ou URLs. A média considera só
+execuções automáticas concluídas pelo helper e exclui pausas. Não é o tempo do
+relógio do site nem uma confirmação de vitória. Dicas são contadas a cada revelação;
+resoluções parciais, cancelamentos e erros aparecem separadamente. O histórico não
+acompanha jogadas manuais. Use **Limpar histórico deste jogo** para apagá-lo.
+A extensão usa chrome.storage.local; o userscript usa o armazenamento do gerenciador
+ou localStorage do site quando a API não está disponível.
 
 Durante a execução aparece um **painel flutuante** na página com o passo a passo do
 jogo (lista de palavras, grupos, trajeto em setas, legenda de cores…), que pode ser
@@ -248,6 +263,8 @@ docs/REFERENCIA.md      # descobertas, evidências, pitfalls e histórico
 npm test                   # solver e controles (offline, sem browser)
 npm run test:controls      # fixtures locais: requer Python, Playwright e Chromium
 python test/mv3.py         # extensão instalada em Chromium de teste, canvas local
+npm run test:menu          # painel, histórico e extensão em Chromium
+python test/live_hints.py dito soletra  # opcional, abre jogos reais sem enviar respostas
 npm run test:integration   # integração com fixture do G1 via CDP (precisa do Edge em 9222)
 
 python tools/test_jogos_cdp.py              # todos os jogos (injeta a extensão real)

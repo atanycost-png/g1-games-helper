@@ -21,8 +21,9 @@
   const ID_BTN = '__g1u_btn';
   const ID_CARD = '__g1u_card';
   const ID_CSS = '__g1u_css';
-  const CHAVE_RITMO = '__g1u_ritmo';
-  const CHAVE_ACAO = '__g1u_acao_modo';
+  const scope = location.pathname.split('/').filter(Boolean)[1] || 'menu';
+  const CHAVE_RITMO = '__g1u_ritmo:' + scope;
+  const CHAVE_ACAO = '__g1u_acao_modo:' + scope;
 
   const JOGOS = [
     { id: 'dito', nome: 'Dito', emoji: '🐴', acao: 'Resolver a palavra do dia', ver: 'Mostrar a palavra do dia', url: '/jogos/dito/' },
@@ -87,37 +88,42 @@
   background:#171923;color:#fff;box-shadow:0 8px 26px rgba(0,0,0,.45);display:flex;
   align-items:center;justify-content:center;transition:transform .15s,background .15s}
 #${ID_BTN}:hover{transform:scale(1.06)}
-#${ID_BTN}.on{background:#4ecdc4;color:#06231f}
-#${ID_CARD}{position:fixed;right:16px;bottom:72px;z-index:2147483647;width:300px;
-  max-height:76vh;overflow:auto;background:#12141d;color:#e9ebf2;border-radius:14px;
+#${ID_BTN}.on{background:#65e1c1;color:#06231f}
+#${ID_CARD}{position:fixed;right:16px;bottom:72px;z-index:2147483647;box-sizing:border-box;width:min(344px,calc(100vw - 32px));
+  max-height:76vh;overflow:auto;background:#10151d;color:#e9ebf2;border-radius:14px;
   border:1px solid rgba(255,255,255,.10);box-shadow:0 14px 40px rgba(0,0,0,.55);
   font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:13px}
-#${ID_CARD}[hidden]{display:none}
+#${ID_CARD}[hidden],#${ID_CARD} [hidden]{display:none!important}
+#${ID_CARD} nav{display:flex;margin-bottom:13px;border-bottom:1px solid #354050}
+#${ID_CARD} nav button{flex:1;border:0;border-bottom:2px solid transparent;padding:9px 0;background:none;color:#b6c1cf;font:600 13px system-ui;cursor:pointer}
+#${ID_CARD} nav button[aria-pressed=true]{color:#65e1c1;border-color:#65e1c1}
+#${ID_CARD} section{background:#19212c;border-radius:12px;padding:12px}
+#${ID_CARD} button:focus-visible{outline:2px solid #65e1c1}
 #${ID_CARD} .h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
 #${ID_CARD} .h b{flex:1;font-size:13.5px}
 #${ID_CARD} .h small{opacity:.55;font-size:10.5px}
 #${ID_CARD} .x{all:unset;cursor:pointer;opacity:.7;padding:0 3px}
-#${ID_CARD} .pt{width:9px;height:9px;border-radius:50%;background:#8b93a7;flex:0 0 9px}
-#${ID_CARD} .info{font-size:11.5px;color:#8b93a7;margin-bottom:9px}
+#${ID_CARD} .pt{width:9px;height:9px;border-radius:50%;background:#b6c1cf;flex:0 0 9px}
+#${ID_CARD} .info{font-size:11.5px;color:#b6c1cf;margin-bottom:9px}
 #${ID_CARD} .acao{width:100%;padding:10px;border:none;border-radius:9px;cursor:pointer;
-  font:600 13px/1 inherit;background:#4ecdc4;color:#06231f}
+  font:600 13px/1 inherit;background:#65e1c1;color:#06231f}
 #${ID_CARD} .acao:disabled{opacity:.45;cursor:not-allowed}
 #${ID_CARD} .sec{margin-top:11px}
-#${ID_CARD} .t{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#8b93a7;
+#${ID_CARD} .t{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#b6c1cf;
   display:flex;justify-content:space-between;margin-bottom:6px}
 #${ID_CARD} .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#171923;
   border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:4px}
 #${ID_CARD} #__g1u_acoes{grid-template-columns:1fr 1fr}
 #${ID_CARD} .seg button{padding:7px 4px;border:none;border-radius:6px;cursor:pointer;
-  background:transparent;color:#8b93a7;font:600 11.5px/1 inherit}
-#${ID_CARD} .seg button.on{background:#4ecdc4;color:#06231f}
+  background:transparent;color:#b6c1cf;font:600 11.5px/1 inherit}
+#${ID_CARD} .seg button.on{background:#65e1c1;color:#06231f}
 #${ID_CARD} .chips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #${ID_CARD} .chip{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;
   cursor:pointer;text-align:left;background:#171923;border:1px solid rgba(255,255,255,.09);
   color:#e9ebf2;font:500 11.5px/1.2 inherit}
 #${ID_CARD} .chip:hover{border-color:rgba(78,205,196,.55)}
-#${ID_CARD} .chip.on{border-color:#4ecdc4;background:rgba(78,205,196,.10)}
-#${ID_CARD} .log{margin-top:10px;font-size:11px;color:#8b93a7;background:#171923;
+#${ID_CARD} .chip.on{border-color:#65e1c1;background:rgba(78,205,196,.10)}
+#${ID_CARD} .log{margin-top:10px;font-size:11px;color:#b6c1cf;background:#171923;
   border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:8px 10px;word-break:break-word}
 #${ID_CARD} .log:empty{display:none}
 #${ID_CARD} .aviso{margin-top:9px;font-size:11px;color:#ffcf8b;background:rgba(255,180,80,.10);
@@ -150,14 +156,20 @@
       c.innerHTML = `
         <div class="h"><span class="pt"></span><b id="__g1u_jogo">—</b>
           <small>G1 Helper</small><button class="x" id="__g1u_fechar">✕</button></div>
+        <nav aria-label="Menu">
+          <button data-view="play" aria-pressed="true">Partida</button>
+          <button data-view="history">Histórico</button>
+          <button data-view="games">Jogos</button>
+        </nav>
+        <section id="__g1u_play">
         <div class="info" id="__g1u_info"></div>
-        <div class="t" style="margin-top:2px"><span>Como age</span><small id="__g1u_acao_nota"></small></div>
+        <div class="t" style="margin-top:2px"><span>Modo</span><small id="__g1u_acao_nota"></small></div>
         <div class="seg" id="__g1u_acoes" style="margin-bottom:9px">
           <button data-acao="assistido">Só mostrar</button>
           <button data-acao="automatico">Resolver</button>
         </div>
         <button class="acao" id="__g1u_acao" disabled>—</button>
-        <button id="__g1u_hint" style="background:#252938;color:#4ecdc4;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Uma dica por vez</button>
+        <button id="__g1u_hint" style="background:#252938;color:#65e1c1;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Pedir uma dica</button>
         <div class="aviso" id="__g1u_aviso" hidden></div>
         <div class="sec">
           <div class="t"><span>Ritmo</span><small id="__g1u_nota"></small></div>
@@ -166,14 +178,21 @@
             <button data-modo="normal">Normal</button>
             <button data-modo="rapido">Rápido</button>
           </div>
-          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#4ecdc4;margin:8px 0 0;cursor:pointer">
+          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#65e1c1;margin:8px 0 0;cursor:pointer">
         </div>
-        <div class="sec">
-          <div class="t"><span>Jogos</span><small>clique para abrir</small></div>
-          <div class="chips" id="__g1u_chips"></div>
-        </div>
+        </section>
+        <section id="__g1u_history" hidden></section>
+        <section id="__g1u_games" hidden><div class="chips" id="__g1u_chips"></div></section>
         <div class="log" id="__g1u_log"></div>`;
       document.body.appendChild(c);
+      const tabs = c.querySelectorAll('nav button');
+      for (const tab of tabs) tab.onclick = () => {
+        for (const t of tabs) {
+          t.setAttribute('aria-pressed',String(t === tab));
+          c.querySelector('#__g1u_' + t.dataset.view).hidden = t !== tab;
+        }
+        if (tab.dataset.view === 'history') window.g1ShowHistory(c.querySelector('#__g1u_history'), UI.jogo);
+      };
 
       c.querySelector('#__g1u_fechar').onclick = () => UI.fechar();
       c.querySelector('#__g1u_acoes').addEventListener('click', (e) => {
@@ -202,11 +221,11 @@
         if (result.ok) UI.fechar(); else UI.log(result.erro);
       };
       const slider = c.querySelector('#__g1u_speed');
-      slider.value = ler('__g1u_speed', 1);
+      slider.value = ler('__g1u_speed:' + scope, 1);
       slider.oninput = () => {
         UI.modo = 'personalizado';
         gravar(CHAVE_RITMO, UI.modo);
-        gravar('__g1u_speed', slider.value);
+        gravar('__g1u_speed:' + scope, slider.value);
         UI.pintarRitmo();
       };
     }
@@ -320,6 +339,8 @@
       pt.style.background = '#57d97f';
       jogoEl.textContent = UI.jogo.emoji + ' ' + UI.jogo.nome;
       infoEl.textContent = UI.textoInfo(res);
+      const history = card.querySelector('#__g1u_history');
+      if (!history.hidden) window.g1ShowHistory(history, UI.jogo);
       UI.pintarBotao();
       UI.aviso(res.strategy === 'labirinto'
         ? 'Nesta versão (userscript) não existe input real: o caminho é mostrado e você traça com o mouse.'
@@ -327,7 +348,7 @@
       UI.log('');
     } else {
       UI.jogo = null;
-      pt.style.background = '#8b93a7';
+      pt.style.background = '#b6c1cf';
       jogoEl.textContent = 'Nenhum jogo do G1 aqui';
       infoEl.textContent = '';
       acaoEl.disabled = true;

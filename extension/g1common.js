@@ -124,6 +124,131 @@
 
   // ── painel flutuante (o "menu" na página) ──────────────────────────────────
 
+  // Histórico local: somente tipo, instante e duração. Nunca guarda o gabarito.
+  const keyFor = game => 'g1:history:' + game;
+  const extensionStore = globalThis.chrome?.runtime?.id && globalThis.chrome.storage?.local;
+  let pending = Promise.resolve();
+  async function readEvents(game) {
+    const key = keyFor(game);
+    const data = extensionStore ? (await extensionStore.get(key))[key]
+      : typeof GM_getValue === 'function' ? GM_getValue(key, '[]') : localStorage.getItem(key);
+    const rows = JSON.parse(data || '[]');
+    return Array.isArray(rows) ? rows : [];
+  }
+  function save(game, entry) {
+    pending = pending.then(async () => {
+      const key = keyFor(game);
+      const rows = entry ? [entry, ...await readEvents(game)].slice(0, 100) : [];
+      const data = JSON.stringify(rows);
+      if (extensionStore) await extensionStore.set({[key]: data});
+      else if (typeof GM_setValue === 'function') GM_setValue(key, data);
+      else localStorage.setItem(key, data);
+    });
+    const result = pending;
+    pending = pending.catch(e => console.warn('Histórico local indisponível:', e.message));
+    return result;
+  }
+  window.g1History = {
+    list: game => pending.then(() => readEvents(game)),
+    clear: game => save(game, null),
+    add(game, kind, ms = 0) {
+      if (!game) return;
+      save(game, {kind, at: Date.now(), ms: Math.round(ms)});
+      return pending;
+    }
+  };
+
+  window.g1ShowHistory = async (root, game) => {
+    const ticket = Symbol();
+    root.ticket = ticket;
+    root.textContent = 'Carregando…';
+    if (!game) { root.textContent = 'Abra uma partida para consultar seu histórico.'; return; }
+    try {
+      const events = await window.g1History.list(game.id);
+      if (root.ticket !== ticket) return;
+      root.replaceChildren();
+      const add = (parent, tag, text, css) => {
+        const item = document.createElement(tag);
+        item.style.cssText = css || '';
+        item.textContent = text;
+        parent.append(item);
+        return item;
+      };
+      add(root, 'b', game.nome, 'font:600 17px system-ui;color:#f4f7fa');
+      if (!events.length) {
+        add(root,'p','Suas dicas e resoluções aparecerão aqui.','margin:12px 0');
+        return;
+      }
+      const done = events.filter(e => e.kind === 'done');
+      const seconds = ms => Math.max(1, Math.round(ms / 1000)) + 's';
+      const avg = done.length ? seconds(done.reduce((n,e)=>n+e.ms,0)/done.length) : '—';
+      const grid = add(root,'div','','display:flex;gap:6px;margin:14px 0');
+      for (const [label,value] of [['Concluídas',done.length],['Dicas',events.filter(e=>e.kind==='hint').length],['Média',avg]]) {
+        const box = add(grid,'div','','flex:1;background:#232f3e;padding:10px 6px;border-radius:10px;text-align:center');
+        add(box,'b',value,'display:block;color:#65e1c1;font:600 20px system-ui');
+        add(box,'span',label,'font:12px system-ui;color:#c8d2df');
+      }
+      const labels = {hint:'Dica',cancel:'Cancelada',done:'Concluída',partial:'Parcial',error:'Falha'};
+      const list = add(root,'div','','max-height:230px;overflow:auto');
+      const date = new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      for (const event of events) {
+        const row = add(list,'div','','display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #354050;font:13px system-ui;color:#c8d2df');
+        row.dataset.event = event.kind;
+        add(row,'span',date.format(event.at));
+        add(row,'span',labels[event.kind]+(event.ms ? ' · '+seconds(event.ms) : ''));
+      }
+      const clear = add(root,'button','Limpar histórico deste jogo','border:none;background:none;color:#ffb3be;font:13px system-ui;cursor:pointer;padding:12px 0 0');
+      clear.onclick = async () => {
+        if (!confirm('Excluir os registros locais de '+game.nome+'?')) return;
+        try { await window.g1History.clear(game.id); await window.g1ShowHistory(root,game); }
+        catch { clear.textContent = 'Não foi possível limpar. Tente novamente.'; }
+      };
+    } catch { root.textContent = 'Não foi possível ler o histórico local.'; }
+  };
+
+  // Cabeçalho comum aos painéis da página. O arrasto não dispara jogadas.
+  window.g1Dock = (host, body, name) => {
+    const strip = document.createElement('div');
+    strip.style.cssText = 'display:flex;align-items:center;gap:6px;background:#212433;color:#dbe5ef;border-radius:12px;padding:3px 8px;margin-bottom:4px;font:600 12px system-ui';
+    const grip = document.createElement('span');
+    grip.dataset.grip = '';
+    grip.textContent = '⠿  ' + name;
+    grip.style.cssText = 'flex:1;cursor:grab;touch-action:none;user-select:none;padding:5px';
+    const toggle = document.createElement('button');
+    toggle.style.cssText = 'background:none;border:0;color:#4ecdc4;font:600 18px system-ui;cursor:pointer;min-width:30px';
+    strip.append(grip,toggle);
+    body.before(strip);
+    function move(x,y) {
+      const bound = (pos,max) => Math.max(0,Math.min(pos,max));
+      Object.assign(host.style, {left: bound(x, innerWidth-host.offsetWidth)+'px',
+        top: bound(y,innerHeight-host.offsetHeight)+'px',right:'auto',bottom:'auto'});
+    }
+    let origin;
+    grip.onpointerdown = e => {
+      if (e.button !== 0) return;
+      const r = host.getBoundingClientRect();
+      origin = [e.clientX-r.left,e.clientY-r.top];
+      grip.setPointerCapture(e.pointerId);
+      e.stopPropagation();
+    };
+    grip.onpointermove = e => {
+      if (grip.hasPointerCapture(e.pointerId)) move(e.clientX-origin[0],e.clientY-origin[1]);
+    };
+    function paint() {
+      body.hidden = host.dataset.folded === 'yes';
+      toggle.textContent = body.hidden ? '+' : '−';
+      toggle.setAttribute('aria-label',body.hidden ? 'Restaurar' : 'Minimizar');
+      toggle.setAttribute('aria-expanded',String(!body.hidden));
+    }
+    toggle.onclick = () => {
+      host.dataset.folded = body.hidden ? 'no' : 'yes';
+      paint();
+      const r = host.getBoundingClientRect();
+      move(r.left,r.top);
+    };
+    paint();
+  };
+
   const PANEL_ID = '__g1g_panel';
   const CORES_JOGO = {
     dito: '#4FC3F7', soletra: '#FFD54F', combinado: '#81C784',
@@ -148,6 +273,7 @@
       ].join(';');
       document.body.appendChild(el);
     }
+    el.replaceChildren();
     const cor = CORES_JOGO[titulo.toLowerCase()] || '#4FC3F7';
     const mk = (tag, text, css) => {
       const n = document.createElement(tag);
@@ -183,6 +309,10 @@
     }
     if (rodape) el.appendChild(mk('div', rodape,
       'opacity:.55;font-size:11px;margin-top:10px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px'));
+    const body = document.createElement('div');
+    body.append(...el.childNodes);
+    el.append(body);
+    window.g1Dock(el,body,'Guia do jogo');
     fechar.onclick = GC.painelFechar;
     return el;
   };
@@ -200,7 +330,7 @@
       s = document.createElement('div');
       s.id = '__g1g_status';
       s.style.cssText = 'margin-top:9px;font-size:11.5px;opacity:.85;border-top:1px solid rgba(255,255,255,.1);padding-top:7px';
-      el.appendChild(s);
+      (el.lastElementChild || el).appendChild(s);
     }
     s.textContent = texto;
   };

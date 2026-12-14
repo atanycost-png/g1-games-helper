@@ -285,7 +285,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     const tabId = msg.tabId;
     let attached = false, id, response;
-    const notify = (action, progress) => chrome.tabs.sendMessage(tabId, { action, id, progress }, { frameId: 0 });
+    const notify = (action, progress) => chrome.tabs.sendMessage(tabId, { action, id, progress, success: response?.success }, { frameId: 0 });
     async function checkpoint(done, total, unit) {
       const state = await notify('run-check', total ? {done, total, unit} : undefined);
       if (!state?.ok) {

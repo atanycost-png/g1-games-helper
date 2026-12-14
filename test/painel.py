@@ -37,6 +37,14 @@ with sync_playwright() as pw:
     popup.click('#acao')
     assert popup.evaluate('last.opts.speed') == 2.4
     print('PASS popup: dica e velocidade personalizada persistida')
+    popup.evaluate("() => {window.chrome.tabs.sendMessage=async(id,m)=>m.action==='detect'?{found:true,strategy:'dito'}:{ok:true}}")
+    popup.click('#detectar')
+    assert popup.input_value('#velocidade')=='1', 'vazou o ritmo do Sudoku'
+    assert popup.locator('[data-acao=assistido]').evaluate("e=>e.classList.contains('on')")
+    popup.reload()
+    assert popup.input_value('#velocidade')=='2.4'
+    print('PASS preferências independentes')
+
     page.evaluate('void (window.job = __g1Helper.actionAuto({human:false}))')
     page.wait_for_function('__checkFixture().zeros < 41')
     bar = page.locator('#__g1_run')
@@ -81,5 +89,10 @@ with sync_playwright() as pw:
     user.add_script_tag(path=src)
     user.click('#__g1u_btn')
     assert user.input_value('#__g1u_speed') == '3.2'
+    assert user.locator('#__g1u_card [data-view=history]').count()==1
+    user.click('#__g1u_card [data-view=history]')
+    user.locator('#__g1u_history [data-event=hint]').first.wait_for()
+    user.click('#__g1u_card [data-view=play]')
+    assert user.locator('#__g1u_speed').is_visible()
     print('PASS userscript gerado: dica e preferência de velocidade')
     browser.close()

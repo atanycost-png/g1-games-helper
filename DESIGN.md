@@ -8,3 +8,8 @@ Dica: uma resposta por vez, próxima e fechar. Execução: preparando, medida, p
 cancelamento e limpeza. Erro no menu. ETA só com amostras, sem contar tempo pausado.
 Verificar em Chromium a 375/768/1440 px, textos pt-BR, sem corte nem excesso horizontal.
 Alvo de interação local: abaixo de 200 ms no controle de pausa (sem alegação de INP de campo).
+## Menu 4.3
+Placar noturno com marca geométrica de quatro peças, fundo #10151d, cartões #19212c,
+texto #f4f7fa, ação menta #65e1c1. Sem fontes externas, sem gradientes. Menu de 370 px,
+três destinos fixos: Partida, Histórico e Jogos. O jogo ativo é o título principal.
+Sem histórico: explicar o estado, sem dados de exemplo. Não confundir execução com vitória.

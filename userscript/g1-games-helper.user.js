@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         G1 Games Helper
 // @namespace    https://github.com/atanycost-png/g1-games-helper
-// @version      4.2.0
+// @version      4.3.0
 // @description  Mostra ou resolve Sudoku, Dito, Soletra, Combinado, Caça-Palavras e Cruzadas do G1; no Labirinto mostra o caminho.
 // @author       atanycost-png
 // @license      MIT
@@ -893,6 +893,131 @@ if (typeof window !== 'undefined') {
 
   // ── painel flutuante (o "menu" na página) ──────────────────────────────────
 
+  // Histórico local: somente tipo, instante e duração. Nunca guarda o gabarito.
+  const keyFor = game => 'g1:history:' + game;
+  const extensionStore = globalThis.chrome?.runtime?.id && globalThis.chrome.storage?.local;
+  let pending = Promise.resolve();
+  async function readEvents(game) {
+    const key = keyFor(game);
+    const data = extensionStore ? (await extensionStore.get(key))[key]
+      : typeof GM_getValue === 'function' ? GM_getValue(key, '[]') : localStorage.getItem(key);
+    const rows = JSON.parse(data || '[]');
+    return Array.isArray(rows) ? rows : [];
+  }
+  function save(game, entry) {
+    pending = pending.then(async () => {
+      const key = keyFor(game);
+      const rows = entry ? [entry, ...await readEvents(game)].slice(0, 100) : [];
+      const data = JSON.stringify(rows);
+      if (extensionStore) await extensionStore.set({[key]: data});
+      else if (typeof GM_setValue === 'function') GM_setValue(key, data);
+      else localStorage.setItem(key, data);
+    });
+    const result = pending;
+    pending = pending.catch(e => console.warn('Histórico local indisponível:', e.message));
+    return result;
+  }
+  window.g1History = {
+    list: game => pending.then(() => readEvents(game)),
+    clear: game => save(game, null),
+    add(game, kind, ms = 0) {
+      if (!game) return;
+      save(game, {kind, at: Date.now(), ms: Math.round(ms)});
+      return pending;
+    }
+  };
+
+  window.g1ShowHistory = async (root, game) => {
+    const ticket = Symbol();
+    root.ticket = ticket;
+    root.textContent = 'Carregando…';
+    if (!game) { root.textContent = 'Abra uma partida para consultar seu histórico.'; return; }
+    try {
+      const events = await window.g1History.list(game.id);
+      if (root.ticket !== ticket) return;
+      root.replaceChildren();
+      const add = (parent, tag, text, css) => {
+        const item = document.createElement(tag);
+        item.style.cssText = css || '';
+        item.textContent = text;
+        parent.append(item);
+        return item;
+      };
+      add(root, 'b', game.nome, 'font:600 17px system-ui;color:#f4f7fa');
+      if (!events.length) {
+        add(root,'p','Suas dicas e resoluções aparecerão aqui.','margin:12px 0');
+        return;
+      }
+      const done = events.filter(e => e.kind === 'done');
+      const seconds = ms => Math.max(1, Math.round(ms / 1000)) + 's';
+      const avg = done.length ? seconds(done.reduce((n,e)=>n+e.ms,0)/done.length) : '—';
+      const grid = add(root,'div','','display:flex;gap:6px;margin:14px 0');
+      for (const [label,value] of [['Concluídas',done.length],['Dicas',events.filter(e=>e.kind==='hint').length],['Média',avg]]) {
+        const box = add(grid,'div','','flex:1;background:#232f3e;padding:10px 6px;border-radius:10px;text-align:center');
+        add(box,'b',value,'display:block;color:#65e1c1;font:600 20px system-ui');
+        add(box,'span',label,'font:12px system-ui;color:#c8d2df');
+      }
+      const labels = {hint:'Dica',cancel:'Cancelada',done:'Concluída',partial:'Parcial',error:'Falha'};
+      const list = add(root,'div','','max-height:230px;overflow:auto');
+      const date = new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      for (const event of events) {
+        const row = add(list,'div','','display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #354050;font:13px system-ui;color:#c8d2df');
+        row.dataset.event = event.kind;
+        add(row,'span',date.format(event.at));
+        add(row,'span',labels[event.kind]+(event.ms ? ' · '+seconds(event.ms) : ''));
+      }
+      const clear = add(root,'button','Limpar histórico deste jogo','border:none;background:none;color:#ffb3be;font:13px system-ui;cursor:pointer;padding:12px 0 0');
+      clear.onclick = async () => {
+        if (!confirm('Excluir os registros locais de '+game.nome+'?')) return;
+        try { await window.g1History.clear(game.id); await window.g1ShowHistory(root,game); }
+        catch { clear.textContent = 'Não foi possível limpar. Tente novamente.'; }
+      };
+    } catch { root.textContent = 'Não foi possível ler o histórico local.'; }
+  };
+
+  // Cabeçalho comum aos painéis da página. O arrasto não dispara jogadas.
+  window.g1Dock = (host, body, name) => {
+    const strip = document.createElement('div');
+    strip.style.cssText = 'display:flex;align-items:center;gap:6px;background:#212433;color:#dbe5ef;border-radius:12px;padding:3px 8px;margin-bottom:4px;font:600 12px system-ui';
+    const grip = document.createElement('span');
+    grip.dataset.grip = '';
+    grip.textContent = '⠿  ' + name;
+    grip.style.cssText = 'flex:1;cursor:grab;touch-action:none;user-select:none;padding:5px';
+    const toggle = document.createElement('button');
+    toggle.style.cssText = 'background:none;border:0;color:#4ecdc4;font:600 18px system-ui;cursor:pointer;min-width:30px';
+    strip.append(grip,toggle);
+    body.before(strip);
+    function move(x,y) {
+      const bound = (pos,max) => Math.max(0,Math.min(pos,max));
+      Object.assign(host.style, {left: bound(x, innerWidth-host.offsetWidth)+'px',
+        top: bound(y,innerHeight-host.offsetHeight)+'px',right:'auto',bottom:'auto'});
+    }
+    let origin;
+    grip.onpointerdown = e => {
+      if (e.button !== 0) return;
+      const r = host.getBoundingClientRect();
+      origin = [e.clientX-r.left,e.clientY-r.top];
+      grip.setPointerCapture(e.pointerId);
+      e.stopPropagation();
+    };
+    grip.onpointermove = e => {
+      if (grip.hasPointerCapture(e.pointerId)) move(e.clientX-origin[0],e.clientY-origin[1]);
+    };
+    function paint() {
+      body.hidden = host.dataset.folded === 'yes';
+      toggle.textContent = body.hidden ? '+' : '−';
+      toggle.setAttribute('aria-label',body.hidden ? 'Restaurar' : 'Minimizar');
+      toggle.setAttribute('aria-expanded',String(!body.hidden));
+    }
+    toggle.onclick = () => {
+      host.dataset.folded = body.hidden ? 'no' : 'yes';
+      paint();
+      const r = host.getBoundingClientRect();
+      move(r.left,r.top);
+    };
+    paint();
+  };
+
   const PANEL_ID = '__g1g_panel';
   const CORES_JOGO = {
     dito: '#4FC3F7', soletra: '#FFD54F', combinado: '#81C784',
@@ -917,6 +1042,7 @@ if (typeof window !== 'undefined') {
       ].join(';');
       document.body.appendChild(el);
     }
+    el.replaceChildren();
     const cor = CORES_JOGO[titulo.toLowerCase()] || '#4FC3F7';
     const mk = (tag, text, css) => {
       const n = document.createElement(tag);
@@ -952,6 +1078,10 @@ if (typeof window !== 'undefined') {
     }
     if (rodape) el.appendChild(mk('div', rodape,
       'opacity:.55;font-size:11px;margin-top:10px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px'));
+    const body = document.createElement('div');
+    body.append(...el.childNodes);
+    el.append(body);
+    window.g1Dock(el,body,'Guia do jogo');
     fechar.onclick = GC.painelFechar;
     return el;
   };
@@ -969,7 +1099,7 @@ if (typeof window !== 'undefined') {
       s = document.createElement('div');
       s.id = '__g1g_status';
       s.style.cssText = 'margin-top:9px;font-size:11.5px;opacity:.85;border-top:1px solid rgba(255,255,255,.1);padding-top:7px';
-      el.appendChild(s);
+      (el.lastElementChild || el).appendChild(s);
     }
     s.textContent = texto;
   };
@@ -2310,6 +2440,7 @@ if (typeof window !== 'undefined') {
     const box = document.createElement('section');
     box.style.cssText = 'background:#171923;color:#e9ebf2;font:14px system-ui;border-radius:16px;padding:14px;width:min(244px,calc(100vw - 54px));box-shadow:0 4px 20px #0004';
     root.append(box);
+    window.g1Dock?.(host, box, 'Dicas');
     const label = document.createElement('div');
     label.style.color = '#b6c1cf';
     const value = document.createElement('strong');
@@ -2325,6 +2456,7 @@ if (typeof window !== 'undefined') {
     let index = 0;
     function show() {
       const [title, answer] = items[index++];
+      window.g1History?.add(g.strategy, 'hint');
       label.textContent = `${title}  ·  ${index}/${items.length}`;
       value.textContent = answer;
       next.disabled = index === items.length;
@@ -2949,10 +3081,11 @@ if (typeof window !== 'undefined') {
   async function actionDetect() {
     await ensureNotPaused();          // o G1 pausa ao perder foco (popup) e esconde/renderiza o board
     await sleep(300);
-    const diag = diagnosePage();
     const gd = await detectGridWithRetry(6000);
+    const diag = diagnosePage();
     detected = gd;
     if (!gd) return { found: false, diag };
+    diag.issues = diag.issues.filter(issue => issue !== 'G1_BOARD_NOT_STARTED');
     // Jogos de palavra/canvas (dito, soletra, combinado, labirinto): não existe
     // grade 9x9 — o popup mostra o resumo do módulo e o painel na página.
     if (JOGOS_MODULO.indexOf(gd.strategy) !== -1) {
@@ -3097,6 +3230,7 @@ if (typeof window !== 'undefined') {
     group.style.cssText = 'display:flex;gap:8px';
     panel.append(header, meter, info, group);
     root.append(panel);
+    window.g1Dock?.(bar, panel, 'Partida');
 
     function button(label, key, color, handler) {
       const el = document.createElement('button');
@@ -3112,6 +3246,9 @@ if (typeof window !== 'undefined') {
     }
     const state = { id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'), remote, cancelled: false };
     let resume, pausedAt, started, last = 0;
+    const begin = performance.now();
+    let paused = 0;
+    state.elapsed = () => (pausedAt ?? performance.now()) - begin - paused;
     function render() {
       title.textContent = state.cancelled ? 'Cancelando…' : resume ? 'Pausado' : 'Resolvendo';
       if (!started) info.textContent = 'Preparando a partida…';
@@ -3133,6 +3270,7 @@ if (typeof window !== 'undefined') {
       if (resume) {
         resume();
         resume = null;
+        paused += performance.now() - pausedAt;
         if (started != null) started += performance.now() - pausedAt;
         pausedAt = null;
         state.wait = null;
@@ -3182,13 +3320,23 @@ if (typeof window !== 'undefined') {
   async function controlled(task) {
     const state = startRun();
     if (!state) return { success: false, reason: 'busy' };
+    let result;
     try {
-      const result = await task();
+      result = await task();
       if (!state.cancelled) return result;
     } catch (e) {
       if (!state.cancelled) throw e;
     } finally {
       state.close();
+      if (!result?.precisaCdp && !result?.jaResolvido) {
+        const game = result?.strategy || detected?.strategy;
+        const partial = result?.errors?.length || result?.acertou === false ||
+          (game === 'soletra' && result?.confirmadas < result?.tentadas) ||
+          (game === 'combinado' && result?.gruposResolvidos < 4) ||
+          (result?.totalEmpty != null && result.filled < result.totalEmpty);
+        const kind = state.cancelled ? 'cancel' : !result?.success ? 'error' : partial ? 'partial' : 'done';
+        if (kind !== 'done' || result.filled !== 0) await window.g1History?.add(game, kind, state.elapsed());
+      }
     }
     return { success: false, cancelled: true, reason: 'Cancelado' };
   }
@@ -3295,7 +3443,11 @@ if (typeof window !== 'undefined') {
         }
         if (A === 'run-check' || A === 'run-end') {
           if (!activeRun?.remote || activeRun.id !== msg.id) return { ok: false };
-          if (A === 'run-end') activeRun.close();
+          if (A === 'run-end') {
+            const state = activeRun;
+            state.close();
+            await window.g1History?.add(detected?.strategy, state.cancelled ? 'cancel' : msg.success ? 'done' : 'error', state.elapsed());
+          }
           else {
             if (msg.progress) progress(msg.progress.done, msg.progress.total, msg.progress.unit);
             try { await checkpoint(); }
@@ -3371,8 +3523,9 @@ if (typeof window !== 'undefined') {
   const ID_BTN = '__g1u_btn';
   const ID_CARD = '__g1u_card';
   const ID_CSS = '__g1u_css';
-  const CHAVE_RITMO = '__g1u_ritmo';
-  const CHAVE_ACAO = '__g1u_acao_modo';
+  const scope = location.pathname.split('/').filter(Boolean)[1] || 'menu';
+  const CHAVE_RITMO = '__g1u_ritmo:' + scope;
+  const CHAVE_ACAO = '__g1u_acao_modo:' + scope;
 
   const JOGOS = [
     { id: 'dito', nome: 'Dito', emoji: '🐴', acao: 'Resolver a palavra do dia', ver: 'Mostrar a palavra do dia', url: '/jogos/dito/' },
@@ -3437,37 +3590,42 @@ if (typeof window !== 'undefined') {
   background:#171923;color:#fff;box-shadow:0 8px 26px rgba(0,0,0,.45);display:flex;
   align-items:center;justify-content:center;transition:transform .15s,background .15s}
 #${ID_BTN}:hover{transform:scale(1.06)}
-#${ID_BTN}.on{background:#4ecdc4;color:#06231f}
-#${ID_CARD}{position:fixed;right:16px;bottom:72px;z-index:2147483647;width:300px;
-  max-height:76vh;overflow:auto;background:#12141d;color:#e9ebf2;border-radius:14px;
+#${ID_BTN}.on{background:#65e1c1;color:#06231f}
+#${ID_CARD}{position:fixed;right:16px;bottom:72px;z-index:2147483647;box-sizing:border-box;width:min(344px,calc(100vw - 32px));
+  max-height:76vh;overflow:auto;background:#10151d;color:#e9ebf2;border-radius:14px;
   border:1px solid rgba(255,255,255,.10);box-shadow:0 14px 40px rgba(0,0,0,.55);
   font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:13px}
-#${ID_CARD}[hidden]{display:none}
+#${ID_CARD}[hidden],#${ID_CARD} [hidden]{display:none!important}
+#${ID_CARD} nav{display:flex;margin-bottom:13px;border-bottom:1px solid #354050}
+#${ID_CARD} nav button{flex:1;border:0;border-bottom:2px solid transparent;padding:9px 0;background:none;color:#b6c1cf;font:600 13px system-ui;cursor:pointer}
+#${ID_CARD} nav button[aria-pressed=true]{color:#65e1c1;border-color:#65e1c1}
+#${ID_CARD} section{background:#19212c;border-radius:12px;padding:12px}
+#${ID_CARD} button:focus-visible{outline:2px solid #65e1c1}
 #${ID_CARD} .h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
 #${ID_CARD} .h b{flex:1;font-size:13.5px}
 #${ID_CARD} .h small{opacity:.55;font-size:10.5px}
 #${ID_CARD} .x{all:unset;cursor:pointer;opacity:.7;padding:0 3px}
-#${ID_CARD} .pt{width:9px;height:9px;border-radius:50%;background:#8b93a7;flex:0 0 9px}
-#${ID_CARD} .info{font-size:11.5px;color:#8b93a7;margin-bottom:9px}
+#${ID_CARD} .pt{width:9px;height:9px;border-radius:50%;background:#b6c1cf;flex:0 0 9px}
+#${ID_CARD} .info{font-size:11.5px;color:#b6c1cf;margin-bottom:9px}
 #${ID_CARD} .acao{width:100%;padding:10px;border:none;border-radius:9px;cursor:pointer;
-  font:600 13px/1 inherit;background:#4ecdc4;color:#06231f}
+  font:600 13px/1 inherit;background:#65e1c1;color:#06231f}
 #${ID_CARD} .acao:disabled{opacity:.45;cursor:not-allowed}
 #${ID_CARD} .sec{margin-top:11px}
-#${ID_CARD} .t{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#8b93a7;
+#${ID_CARD} .t{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#b6c1cf;
   display:flex;justify-content:space-between;margin-bottom:6px}
 #${ID_CARD} .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#171923;
   border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:4px}
 #${ID_CARD} #__g1u_acoes{grid-template-columns:1fr 1fr}
 #${ID_CARD} .seg button{padding:7px 4px;border:none;border-radius:6px;cursor:pointer;
-  background:transparent;color:#8b93a7;font:600 11.5px/1 inherit}
-#${ID_CARD} .seg button.on{background:#4ecdc4;color:#06231f}
+  background:transparent;color:#b6c1cf;font:600 11.5px/1 inherit}
+#${ID_CARD} .seg button.on{background:#65e1c1;color:#06231f}
 #${ID_CARD} .chips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #${ID_CARD} .chip{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;
   cursor:pointer;text-align:left;background:#171923;border:1px solid rgba(255,255,255,.09);
   color:#e9ebf2;font:500 11.5px/1.2 inherit}
 #${ID_CARD} .chip:hover{border-color:rgba(78,205,196,.55)}
-#${ID_CARD} .chip.on{border-color:#4ecdc4;background:rgba(78,205,196,.10)}
-#${ID_CARD} .log{margin-top:10px;font-size:11px;color:#8b93a7;background:#171923;
+#${ID_CARD} .chip.on{border-color:#65e1c1;background:rgba(78,205,196,.10)}
+#${ID_CARD} .log{margin-top:10px;font-size:11px;color:#b6c1cf;background:#171923;
   border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:8px 10px;word-break:break-word}
 #${ID_CARD} .log:empty{display:none}
 #${ID_CARD} .aviso{margin-top:9px;font-size:11px;color:#ffcf8b;background:rgba(255,180,80,.10);
@@ -3500,14 +3658,20 @@ if (typeof window !== 'undefined') {
       c.innerHTML = `
         <div class="h"><span class="pt"></span><b id="__g1u_jogo">—</b>
           <small>G1 Helper</small><button class="x" id="__g1u_fechar">✕</button></div>
+        <nav aria-label="Menu">
+          <button data-view="play" aria-pressed="true">Partida</button>
+          <button data-view="history">Histórico</button>
+          <button data-view="games">Jogos</button>
+        </nav>
+        <section id="__g1u_play">
         <div class="info" id="__g1u_info"></div>
-        <div class="t" style="margin-top:2px"><span>Como age</span><small id="__g1u_acao_nota"></small></div>
+        <div class="t" style="margin-top:2px"><span>Modo</span><small id="__g1u_acao_nota"></small></div>
         <div class="seg" id="__g1u_acoes" style="margin-bottom:9px">
           <button data-acao="assistido">Só mostrar</button>
           <button data-acao="automatico">Resolver</button>
         </div>
         <button class="acao" id="__g1u_acao" disabled>—</button>
-        <button id="__g1u_hint" style="background:#252938;color:#4ecdc4;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Uma dica por vez</button>
+        <button id="__g1u_hint" style="background:#252938;color:#65e1c1;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Pedir uma dica</button>
         <div class="aviso" id="__g1u_aviso" hidden></div>
         <div class="sec">
           <div class="t"><span>Ritmo</span><small id="__g1u_nota"></small></div>
@@ -3516,14 +3680,21 @@ if (typeof window !== 'undefined') {
             <button data-modo="normal">Normal</button>
             <button data-modo="rapido">Rápido</button>
           </div>
-          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#4ecdc4;margin:8px 0 0;cursor:pointer">
+          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#65e1c1;margin:8px 0 0;cursor:pointer">
         </div>
-        <div class="sec">
-          <div class="t"><span>Jogos</span><small>clique para abrir</small></div>
-          <div class="chips" id="__g1u_chips"></div>
-        </div>
+        </section>
+        <section id="__g1u_history" hidden></section>
+        <section id="__g1u_games" hidden><div class="chips" id="__g1u_chips"></div></section>
         <div class="log" id="__g1u_log"></div>`;
       document.body.appendChild(c);
+      const tabs = c.querySelectorAll('nav button');
+      for (const tab of tabs) tab.onclick = () => {
+        for (const t of tabs) {
+          t.setAttribute('aria-pressed',String(t === tab));
+          c.querySelector('#__g1u_' + t.dataset.view).hidden = t !== tab;
+        }
+        if (tab.dataset.view === 'history') window.g1ShowHistory(c.querySelector('#__g1u_history'), UI.jogo);
+      };
 
       c.querySelector('#__g1u_fechar').onclick = () => UI.fechar();
       c.querySelector('#__g1u_acoes').addEventListener('click', (e) => {
@@ -3552,11 +3723,11 @@ if (typeof window !== 'undefined') {
         if (result.ok) UI.fechar(); else UI.log(result.erro);
       };
       const slider = c.querySelector('#__g1u_speed');
-      slider.value = ler('__g1u_speed', 1);
+      slider.value = ler('__g1u_speed:' + scope, 1);
       slider.oninput = () => {
         UI.modo = 'personalizado';
         gravar(CHAVE_RITMO, UI.modo);
-        gravar('__g1u_speed', slider.value);
+        gravar('__g1u_speed:' + scope, slider.value);
         UI.pintarRitmo();
       };
     }
@@ -3670,6 +3841,8 @@ if (typeof window !== 'undefined') {
       pt.style.background = '#57d97f';
       jogoEl.textContent = UI.jogo.emoji + ' ' + UI.jogo.nome;
       infoEl.textContent = UI.textoInfo(res);
+      const history = card.querySelector('#__g1u_history');
+      if (!history.hidden) window.g1ShowHistory(history, UI.jogo);
       UI.pintarBotao();
       UI.aviso(res.strategy === 'labirinto'
         ? 'Nesta versão (userscript) não existe input real: o caminho é mostrado e você traça com o mouse.'
@@ -3677,7 +3850,7 @@ if (typeof window !== 'undefined') {
       UI.log('');
     } else {
       UI.jogo = null;
-      pt.style.background = '#8b93a7';
+      pt.style.background = '#b6c1cf';
       jogoEl.textContent = 'Nenhum jogo do G1 aqui';
       infoEl.textContent = '';
       acaoEl.disabled = true;
@@ -3805,7 +3978,6 @@ if (typeof window !== 'undefined') {
   window.__g1UI = UI;
   window.g1uiIniciar = UI.iniciar;
 })();
-
 
   // ── arranque ───────────────────────────────────────────────────────────────
   // O menu da página só faz sentido nas páginas de jogo; o @match já limita,

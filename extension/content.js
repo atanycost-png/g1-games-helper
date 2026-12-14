@@ -601,10 +601,11 @@
   async function actionDetect() {
     await ensureNotPaused();          // o G1 pausa ao perder foco (popup) e esconde/renderiza o board
     await sleep(300);
-    const diag = diagnosePage();
     const gd = await detectGridWithRetry(6000);
+    const diag = diagnosePage();
     detected = gd;
     if (!gd) return { found: false, diag };
+    diag.issues = diag.issues.filter(issue => issue !== 'G1_BOARD_NOT_STARTED');
     // Jogos de palavra/canvas (dito, soletra, combinado, labirinto): não existe
     // grade 9x9 — o popup mostra o resumo do módulo e o painel na página.
     if (JOGOS_MODULO.indexOf(gd.strategy) !== -1) {
@@ -749,6 +750,7 @@
     group.style.cssText = 'display:flex;gap:8px';
     panel.append(header, meter, info, group);
     root.append(panel);
+    window.g1Dock?.(bar, panel, 'Partida');
 
     function button(label, key, color, handler) {
       const el = document.createElement('button');
@@ -764,6 +766,9 @@
     }
     const state = { id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'), remote, cancelled: false };
     let resume, pausedAt, started, last = 0;
+    const begin = performance.now();
+    let paused = 0;
+    state.elapsed = () => (pausedAt ?? performance.now()) - begin - paused;
     function render() {
       title.textContent = state.cancelled ? 'Cancelando…' : resume ? 'Pausado' : 'Resolvendo';
       if (!started) info.textContent = 'Preparando a partida…';
@@ -785,6 +790,7 @@
       if (resume) {
         resume();
         resume = null;
+        paused += performance.now() - pausedAt;
         if (started != null) started += performance.now() - pausedAt;
         pausedAt = null;
         state.wait = null;
@@ -834,13 +840,23 @@
   async function controlled(task) {
     const state = startRun();
     if (!state) return { success: false, reason: 'busy' };
+    let result;
     try {
-      const result = await task();
+      result = await task();
       if (!state.cancelled) return result;
     } catch (e) {
       if (!state.cancelled) throw e;
     } finally {
       state.close();
+      if (!result?.precisaCdp && !result?.jaResolvido) {
+        const game = result?.strategy || detected?.strategy;
+        const partial = result?.errors?.length || result?.acertou === false ||
+          (game === 'soletra' && result?.confirmadas < result?.tentadas) ||
+          (game === 'combinado' && result?.gruposResolvidos < 4) ||
+          (result?.totalEmpty != null && result.filled < result.totalEmpty);
+        const kind = state.cancelled ? 'cancel' : !result?.success ? 'error' : partial ? 'partial' : 'done';
+        if (kind !== 'done' || result.filled !== 0) await window.g1History?.add(game, kind, state.elapsed());
+      }
     }
     return { success: false, cancelled: true, reason: 'Cancelado' };
   }
@@ -947,7 +963,11 @@
         }
         if (A === 'run-check' || A === 'run-end') {
           if (!activeRun?.remote || activeRun.id !== msg.id) return { ok: false };
-          if (A === 'run-end') activeRun.close();
+          if (A === 'run-end') {
+            const state = activeRun;
+            state.close();
+            await window.g1History?.add(detected?.strategy, state.cancelled ? 'cancel' : msg.success ? 'done' : 'error', state.elapsed());
+          }
           else {
             if (msg.progress) progress(msg.progress.done, msg.progress.total, msg.progress.unit);
             try { await checkpoint(); }

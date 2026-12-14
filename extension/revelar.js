@@ -479,6 +479,7 @@
     const box = document.createElement('section');
     box.style.cssText = 'background:#171923;color:#e9ebf2;font:14px system-ui;border-radius:16px;padding:14px;width:min(244px,calc(100vw - 54px));box-shadow:0 4px 20px #0004';
     root.append(box);
+    window.g1Dock?.(host, box, 'Dicas');
     const label = document.createElement('div');
     label.style.color = '#b6c1cf';
     const value = document.createElement('strong');
@@ -494,6 +495,7 @@
     let index = 0;
     function show() {
       const [title, answer] = items[index++];
+      window.g1History?.add(g.strategy, 'hint');
       label.textContent = `${title}  ·  ${index}/${items.length}`;
       value.textContent = answer;
       next.disabled = index === items.length;

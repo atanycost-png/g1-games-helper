@@ -44,7 +44,7 @@ const MODOS_ACAO = {
 
 const MSG = {
   G1_LOGIN_REQUIRED: 'O G1 exige LOGIN para liberar o jogo. Faça login em g1.globo.com e recarregue a página.',
-  G1_BOARD_NOT_STARTED: 'Escolha uma dificuldade na página para gerar o tabuleiro.',
+  G1_BOARD_NOT_STARTED: 'Feche os avisos do site, inicie o jogo e clique em Atualizar.',
   SUDOKUCOM_NO_CANVAS: 'Não encontrei o canvas do jogo no sudoku.com.',
   SUDOKUCOM_BOARD_NOT_STARTED: 'O jogo do sudoku.com ainda não começou. Inicie um nível e tente de novo.'
 };
@@ -72,26 +72,31 @@ document.addEventListener('DOMContentLoaded', () => {
   slider.oninput = () => {
     modo = 'personalizado';
     pintarRitmo();
-    store?.set({ modo, velocidade: slider.valueAsNumber });
+    savePrefs();
   };
   $('dica').onclick = async () => {
     const result = await send({ action:'hint' });
     log(result?.ok ? 'Dica na página. Use Próxima dica para avançar.' : result?.erro || 'Abra uma partida primeiro.');
   };
-  if (store) {
-    store.get(['modo', 'fechar', 'modoAcao', 'velocidade'], (r) => {
-      if (r?.modo === 'personalizado') {
-        slider.value = r.velocidade || 1;
-        modo = 'personalizado';
-      }
-      if (r && r.modo && MODOS[r.modo]) modo = r.modo;
-      if (r && typeof r.fechar === 'boolean') fecharEl.checked = r.fechar;
+  function savePrefs() {
+    if (!jogo || !store) return;
+    store.set({ ['prefs:'+jogo.id]: { modo, modoAcao, velocidade: slider.valueAsNumber } });
+  }
+  function loadPrefs(id) {
+    const key = 'prefs:'+id;
+    if (!store) { pintarRitmo(); pintarAcao(); return; }
+    store.get([key, 'fechar'], data => {
+      if (jogo?.id !== id) return;
+      const r = data[key] || {};
+      modo = r.modo === 'personalizado' || MODOS[r.modo] ? r.modo : 'humano';
+      slider.value = r.velocidade || 1;
+      modoAcao = 'assistido';
       if (r && r.modoAcao && MODOS_ACAO[r.modoAcao]) modoAcao = r.modoAcao;
+      fecharEl.checked = data.fechar !== false;
       pintarRitmo(); pintarAcao();
     });
-  } else {
-    pintarRitmo(); pintarAcao();
   }
+  pintarRitmo(); pintarAcao();
 
   /** Mostra quem escolheu: "só mostrar" (assistido) ou "resolver" (automático). */
   function pintarAcao() {
@@ -104,7 +109,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   /** Rótulo do botão principal muda conforme o jogo e o modo de ação. */
   function pintarBotao() {
-    if (!jogo) { acaoEl.textContent = 'Abra um jogo do G1'; return; }
+    $('dica').disabled = !jogo;
+    if (!jogo) { acaoEl.disabled = true; acaoEl.textContent = 'Abra um jogo do G1'; return; }
     const assistido = modoAcao === 'assistido' && jogo.ver;
     acaoEl.textContent = assistido ? jogo.ver : jogo.acao;
     acaoEl.disabled = !(assistido || modoAcao === 'automatico');
@@ -115,7 +121,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!b) return;
     modoAcao = b.dataset.acao;
     pintarAcao();
-    if (store) store.set({ modoAcao });
+    savePrefs();
   });
 
   function pintarRitmo() {
@@ -129,21 +135,35 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!b) return;
     modo = b.dataset.modo;
     pintarRitmo();
-    if (store) store.set({ modo });
+    savePrefs();
   });
   fecharEl.addEventListener('change', () => { if (store) store.set({ fechar: fecharEl.checked }); });
+
+  const views = document.querySelectorAll('nav button');
+  function showView(id) {
+    for (const tab of views) {
+      const selected = tab.dataset.view === id;
+      tab.setAttribute('aria-pressed', String(selected));
+      $(tab.dataset.view).hidden = !selected;
+    }
+    if (id === 'history') window.g1ShowHistory($('history'), jogo);
+  }
+  views.forEach(tab => tab.onclick = () => showView(tab.dataset.view));
 
   // ── chips (menu de jogos) ──────────────────────────────────────────────────
   function pintarChips() {
     chipsEl.replaceChildren();
     for (const j of JOGOS) {
       const b = document.createElement('button');
+      if (['table','inputs'].includes(j.id)) continue;
       b.className = 'chip' + (jogo && jogo.id === j.id ? ' on' : '');
       b.dataset.id = j.id;
       b.title = j.acao;
       const emoji = document.createElement('span');
       emoji.className = 'chip-emoji';
-      emoji.textContent = j.emoji;
+      const glyphs = { dito:'Aa', soletra:'✳', combinado:'⠿', labirinto:'↱',
+        wordsearch:'⌕', crossword:'▦', g1:'9' };
+      emoji.textContent = glyphs[j.id] || '◎';
       const nome = document.createElement('span');
       nome.textContent = j.nome;
       b.append(emoji, nome);
@@ -203,9 +223,9 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'dito': return `${i.linhas || 6} linhas · 5 letras · 6 tentativas`;
       case 'soletra': return `letras ${i.letras || '?'} · ${i.achadas != null ? i.achadas + '/' + i.total : '?'} palavras`;
       case 'combinado': return `${i.palavras || 16} palavras · ${i.gruposResolvidos || 0}/4 grupos`;
-      case 'labirinto': return `canvas ${i.canvas ? i.canvas.w + '×' + i.canvas.h : ''} · grade 7×7`;
+      case 'labirinto': return 'Grade 7 × 7 · caminho contínuo';
       case 'wordsearch': return `${i.grade || ''} · ${i.celulas || 0} células`;
-      case 'crossword': return `grade de cruzadas · ${i.preenchidas != null ? i.preenchidas : '?'} células`;
+      case 'crossword': return `${res.filled || 0} preenchidas · ${res.empty || 0} vazias`;
       case 'sudoku.com': return `canvas · gabarito disponível`;
       default: return (res.filled != null) ? `${res.filled} fixas · ${res.empty} vazias` : '';
     }
@@ -218,13 +238,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (res.found) {
       jogo = jogoPorEstrategia(res.strategy) || { id: res.strategy, nome: res.strategy, emoji: '🎮', acao: 'Resolver' };
+      loadPrefs(jogo.id);
       ponto.style.background = 'var(--ok)';
-      jogoEl.textContent = jogo.emoji + ' ' + jogo.nome;
+      jogoEl.textContent = jogo.nome;
+      if (!$('history').hidden) window.g1ShowHistory($('history'), jogo);
       badge.textContent = res.strategy;
       badge.className = 'badge on';
       infoEl.textContent = textoInfo(res);
       pintarBotao();
-      sub.textContent = 'jogo detectado';
+      sub.textContent = 'Jogo detectado';
       log('');
     } else {
       jogo = null;
