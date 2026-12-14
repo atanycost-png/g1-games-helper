@@ -6,7 +6,7 @@
   --card2: #1d2030;
   --line: rgba(255, 255, 255, 0.09);
   --fg: #e9ebf2;
-  --muted: #8b93a7;
+  --muted: #b6c1cf;
   --ok: #57d97f;
   --acento: #4ecdc4;
 }
@@ -82,6 +82,10 @@ body {
 .bloco-titulo small { text-transform: none; letter-spacing: 0; font-size: 10.5px; opacity: .75; }
 
 /* controle segmentado de ritmo */
+#acoes { grid-template-columns: repeat(auto-fit, minmax(45%, 1fr)); }
+button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+summary { cursor:pointer; color:var(--muted); padding:5px 0; font-weight:600; }
+summary:hover { color:var(--fg); }
 .seg {
   display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;
   background: var(--card); border: 1px solid var(--line);

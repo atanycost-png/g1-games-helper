@@ -27,7 +27,7 @@ const JOGOS = [
   { id: 'soletra',      nome: 'Soletra',         emoji: '🔤', url: 'https://g1.globo.com/jogos/soletra/',           acao: 'Digitar as palavras',        ver: 'Mostrar as palavras' },
   { id: 'combinado',    nome: 'Combinado',       emoji: '🧩', url: 'https://g1.globo.com/jogos/combinado/',         acao: 'Resolver os 4 grupos',       ver: 'Mostrar os grupos' },
   { id: 'labirinto',    nome: 'Labirinto',       emoji: '🌀', url: 'https://g1.globo.com/jogos/labirinto/',         acao: 'Traçar o caminho',           ver: 'Mostrar o caminho' },
-  { id: 'wordsearch',   nome: 'Caça-Palavras',   emoji: '🔎', url: 'https://g1.globo.com/jogos/caca-palavras/',     acao: 'Destacar as palavras',       ver: 'Destacar as palavras' },
+  { id: 'wordsearch',   nome: 'Caça-Palavras',   emoji: '🔎', url: 'https://g1.globo.com/jogos/caca-palavras/',     acao: 'Selecionar as palavras',       ver: 'Destacar as palavras' },
   { id: 'crossword',    nome: 'Cruzadas',        emoji: '⬜', url: 'https://g1.globo.com/jogos/palavras-cruzadas/', acao: 'Preencher o tabuleiro',      ver: 'Mostrar as letras' },
   { id: 'g1',           nome: 'Sudoku (G1)',     emoji: '🔢', url: 'https://g1.globo.com/jogos/sudoku/',            acao: 'Resolver e preencher',       ver: 'Mostrar os números' },
 /* @loja:remove:start — sudoku.com fica fora do pacote de loja (host restrito a g1.globo.com) */
@@ -68,8 +68,22 @@ document.addEventListener('DOMContentLoaded', () => {
   // o objeto nem existe e um acesso direto derruba TODO o DOMContentLoaded
   // (o popup abria sem botões). Aqui a falha é tolerada.
   const store = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) || null;
+  const slider = $('velocidade');
+  slider.oninput = () => {
+    modo = 'personalizado';
+    pintarRitmo();
+    store?.set({ modo, velocidade: slider.valueAsNumber });
+  };
+  $('dica').onclick = async () => {
+    const result = await send({ action:'hint' });
+    log(result?.ok ? 'Dica na página. Use Próxima dica para avançar.' : result?.erro || 'Abra uma partida primeiro.');
+  };
   if (store) {
-    store.get(['modo', 'fechar', 'modoAcao'], (r) => {
+    store.get(['modo', 'fechar', 'modoAcao', 'velocidade'], (r) => {
+      if (r?.modo === 'personalizado') {
+        slider.value = r.velocidade || 1;
+        modo = 'personalizado';
+      }
       if (r && r.modo && MODOS[r.modo]) modo = r.modo;
       if (r && typeof r.fechar === 'boolean') fecharEl.checked = r.fechar;
       if (r && r.modoAcao && MODOS_ACAO[r.modoAcao]) modoAcao = r.modoAcao;
@@ -84,7 +98,7 @@ document.addEventListener('DOMContentLoaded', () => {
     [...acoesEl.children].forEach(b => b.classList.toggle('on', b.dataset.acao === modoAcao));
     acaoNota.textContent = (MODOS_ACAO[modoAcao] || {}).nota || '';
     // o ritmo só existe no modo automático — no assistido nada é digitado
-    ritmoNota.parentElement.style.opacity = modoAcao === 'assistido' ? '.45' : '1';
+    $('ajuste-ritmo').hidden = modoAcao === 'assistido';
     pintarBotao();
   }
 
@@ -106,8 +120,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function pintarRitmo() {
     [...$('ritmos').children].forEach(b => b.classList.toggle('on', b.dataset.modo === modo));
-    ritmoNota.textContent = modo === 'humano' ? 'pausas e movimento naturais'
-      : modo === 'normal' ? 'mais rápido' : 'sem pausas';
+    if (MODOS[modo]) slider.value = MODOS[modo].speed;
+    ritmoNota.textContent = slider.value.replace('.', ',') + '×' + (modo === 'rapido' ? ' · direto' : ' · gradual');
   }
 
   $('ritmos').addEventListener('click', (e) => {
@@ -235,7 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ── execução ───────────────────────────────────────────────────────────────
-  function opts() { return MODOS[modo] || MODOS.humano; }
+  function opts() { return MODOS[modo] || {human:true, speed:slider.valueAsNumber}; }
 
   function fecharSePedido(ms) {
     if (fecharEl && fecharEl.checked) setTimeout(() => window.close(), ms || 400);
@@ -261,7 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const r = await chrome.runtime.sendMessage(payload);
-    sub.textContent = r && r.success ? `${r.done}/${r.total} células` : 'falhou: ' + ((r && r.error) || '?');
+    sub.textContent = r?.cancelled ? 'Resolução cancelada' : r && r.success ? `${r.done}/${r.total} células` : 'falhou: ' + ((r && r.error) || '?');
   }
 
 /* @loja:remove:end */
@@ -270,6 +284,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function labirinto(optsMenu) {
     log('montando o trajeto…');
     const r = await send({ action: 'fill', opts: optsMenu });
+    if (r?.cancelled) { sub.textContent = 'Resolução cancelada'; return; }
     if (!r) return;
     if (r.success && r.palavra) { sub.textContent = 'trajeto aplicado'; log('palavra: ' + r.palavra); return; }
     if (r.precisaCdp && r.plano) {
@@ -283,7 +298,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const res = await chrome.runtime.sendMessage(payload);
-      sub.textContent = res && res.success ? 'trajeto traçado' : 'falhou: ' + ((res && res.error) || '?');
+      sub.textContent = res?.cancelled ? 'Resolução cancelada' : res && res.success ? 'trajeto traçado' : 'falhou: ' + ((res && res.error) || '?');
       return;
 /* @loja:remove:end */
       /* build de loja: sem input real, mostra o trajeto e deixa o jogador traçar */
@@ -333,6 +348,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (jogo.id === 'labirinto') { await labirinto(opts()); return; }
 
       const r = await send({ action: 'auto', opts: opts() });
+      if (r?.cancelled || r?.reason === 'busy') {
+        sub.textContent = r.cancelled ? 'Resolução cancelada' : 'Já existe uma resolução em andamento';
+        log('As jogadas feitas até agora foram mantidas.');
+        return;
+      }
       if (!r) return;
       if (r.error) { log('erro: ' + r.error); return; }
 
@@ -349,7 +369,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sub.textContent = partes.join(' · ') || 'concluído';
         if (r.lista) log(r.lista.slice(0, 8).join(' · ') + (r.lista.length > 8 ? ' …' : ''));
         else if (r.detalhes) log(r.detalhes.map(d => d.grupo + (d.ok ? ' ✔' : ' ✗')).join(' · '));
-        else log('veja o painel na página (canto direito) para o passo a passo');
+        else log('Resolução finalizada. Confira o resultado no jogo.');
         fecharSePedido(1200);
       } else {
         sub.textContent = 'não consegui concluir';

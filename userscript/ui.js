@@ -29,7 +29,7 @@
     { id: 'soletra', nome: 'Soletra', emoji: '🔤', acao: 'Digitar as palavras', ver: 'Mostrar as palavras', url: '/jogos/soletra/' },
     { id: 'combinado', nome: 'Combinado', emoji: '🧩', acao: 'Resolver os 4 grupos', ver: 'Mostrar os grupos', url: '/jogos/combinado/' },
     { id: 'labirinto', nome: 'Labirinto', emoji: '🌀', acao: 'Mostrar o caminho (você traça)', ver: 'Mostrar o caminho', url: '/jogos/labirinto/' },
-    { id: 'wordsearch', nome: 'Caça-Palavras', emoji: '🔎', acao: 'Destacar as palavras', ver: 'Destacar as palavras', url: '/jogos/caca-palavras/' },
+    { id: 'wordsearch', nome: 'Caça-Palavras', emoji: '🔎', acao: 'Selecionar as palavras', ver: 'Destacar as palavras', url: '/jogos/caca-palavras/' },
     { id: 'crossword', nome: 'Cruzadas', emoji: '⬜', acao: 'Preencher o tabuleiro', ver: 'Mostrar as letras', url: '/jogos/palavras-cruzadas/' },
     { id: 'g1', nome: 'Sudoku (G1)', emoji: '🔢', acao: 'Resolver e preencher', ver: 'Mostrar os números', url: '/jogos/sudoku/' }
   ];
@@ -107,6 +107,7 @@
   display:flex;justify-content:space-between;margin-bottom:6px}
 #${ID_CARD} .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#171923;
   border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:4px}
+#${ID_CARD} #__g1u_acoes{grid-template-columns:1fr 1fr}
 #${ID_CARD} .seg button{padding:7px 4px;border:none;border-radius:6px;cursor:pointer;
   background:transparent;color:#8b93a7;font:600 11.5px/1 inherit}
 #${ID_CARD} .seg button.on{background:#4ecdc4;color:#06231f}
@@ -156,6 +157,7 @@
           <button data-acao="automatico">Resolver</button>
         </div>
         <button class="acao" id="__g1u_acao" disabled>—</button>
+        <button id="__g1u_hint" style="background:#252938;color:#4ecdc4;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Uma dica por vez</button>
         <div class="aviso" id="__g1u_aviso" hidden></div>
         <div class="sec">
           <div class="t"><span>Ritmo</span><small id="__g1u_nota"></small></div>
@@ -164,6 +166,7 @@
             <button data-modo="normal">Normal</button>
             <button data-modo="rapido">Rápido</button>
           </div>
+          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#4ecdc4;margin:8px 0 0;cursor:pointer">
         </div>
         <div class="sec">
           <div class="t"><span>Jogos</span><small>clique para abrir</small></div>
@@ -194,6 +197,18 @@
         if (j) window.open(j.url, '_blank');
       });
       c.querySelector('#__g1u_acao').onclick = () => UI.executar();
+      c.querySelector('#__g1u_hint').onclick = async () => {
+        const result = await window.__g1Helper.hint();
+        if (result.ok) UI.fechar(); else UI.log(result.erro);
+      };
+      const slider = c.querySelector('#__g1u_speed');
+      slider.value = ler('__g1u_speed', 1);
+      slider.oninput = () => {
+        UI.modo = 'personalizado';
+        gravar(CHAVE_RITMO, UI.modo);
+        gravar('__g1u_speed', slider.value);
+        UI.pintarRitmo();
+      };
     }
 
     UI.pintarRitmo();
@@ -211,7 +226,7 @@
     if (n) n.textContent = MODOS_ACAO[UI.modoAcao] || '';
     // o ritmo só faz diferença quando o helper joga
     const blocoRitmo = card.querySelector('#__g1u_seg');
-    if (blocoRitmo) blocoRitmo.parentElement.style.opacity = UI.modoAcao === 'assistido' ? '.45' : '1';
+    if (blocoRitmo) blocoRitmo.parentElement.hidden = UI.modoAcao === 'assistido';
     UI.pintarBotao();
   };
 
@@ -232,7 +247,9 @@
       b.classList.toggle('on', b.dataset.modo === UI.modo);
     });
     const n = card.querySelector('#__g1u_nota');
-    if (n) n.textContent = (RITMOS[UI.modo] || RITMOS.humano).nota;
+    const slider = card.querySelector('#__g1u_speed');
+    if (RITMOS[UI.modo]) slider.value = RITMOS[UI.modo].speed;
+    if (n) n.textContent = slider.value.replace('.', ',') + '×' + (UI.modo === 'rapido' ? ' · direto' : ' · gradual');
   };
 
   UI.pintarChips = function () {
@@ -338,7 +355,7 @@
   UI.executar = async function () {
     if (!UI.jogo) return;
     const acaoEl = document.getElementById('__g1u_acao');
-    const opts = RITMOS[UI.modo] || RITMOS.humano;
+    const opts = RITMOS[UI.modo] || {human:true, speed:document.getElementById('__g1u_speed').valueAsNumber};
     acaoEl.disabled = true;
     UI.log('trabalhando… (ritmo ' + UI.modo + ')');
 
@@ -367,6 +384,8 @@
       }
 
       const r = await window.__g1Helper.actionAuto(opts);
+      if (r?.cancelled) { UI.log('Resolução cancelada.'); return; }
+      if (r?.reason === 'busy') { UI.log('Já existe uma resolução em andamento.'); return; }
       if (!r) { UI.log('sem resposta da página'); return; }
       if (r.error) { UI.log('erro: ' + r.error); return; }
 
@@ -375,6 +394,7 @@
         if (r.palavras) partes.push(r.palavras + ' palavras');
         if (r.marcadas) partes.push(r.marcadas + ' células destacadas');
         if (r.filled) partes.push(r.filled + ' células preenchidas');
+        if (r.confirmadas != null) partes.push(r.confirmadas + ' confirmadas');
         if (r.palavra) partes.push('palavra: ' + r.palavra);
         if (r.placar) partes.push('placar ' + r.placar);
         if (r.pontosAprox) partes.push('~' + r.pontosAprox + ' pts');
@@ -419,7 +439,7 @@
 
   UI.iniciar = function () {
     UI.modo = String(ler(CHAVE_RITMO, 'humano') || 'humano');
-    if (!RITMOS[UI.modo]) UI.modo = 'humano';
+    if (!RITMOS[UI.modo] && UI.modo !== 'personalizado') UI.modo = 'humano';
     UI.modoAcao = String(ler(CHAVE_ACAO, 'assistido') || 'assistido');
     if (!MODOS_ACAO[UI.modoAcao]) UI.modoAcao = 'assistido';
     montar();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         G1 Games Helper
 // @namespace    https://github.com/atanycost-png/g1-games-helper
-// @version      4.1.0
+// @version      4.2.0
 // @description  Mostra ou resolve Sudoku, Dito, Soletra, Combinado, Caça-Palavras e Cruzadas do G1; no Labirinto mostra o caminho.
 // @author       atanycost-png
 // @license      MIT
@@ -53,68 +53,83 @@
  * e ainda mutava a entrada (o bug de "detecta o tabuleiro mas não resolve").
  */
 
-function solveSudoku(grid) {
-  // Cópia profunda PRIMEIRO: todo o backtracking acontece aqui.
-  const g = grid.map(row => row.slice());
+function boxIndex(r, c) {
+  return Math.floor(r / 3) * 3 + Math.floor(c / 3);
+}
 
-  function isValid(row, col, num) {
-    for (let c = 0; c < 9; c++) if (g[row][c] === num) return false;
-    for (let r = 0; r < 9; r++) if (g[r][col] === num) return false;
-    const br = 3 * Math.floor(row / 3);
-    const bc = 3 * Math.floor(col / 3);
-    for (let r = br; r < br + 3; r++) {
-      for (let c = bc; c < bc + 3; c++) {
-        if (g[r][c] === num) return false;
-      }
+// Cada bit representa um dígito já usado na linha, coluna ou bloco.
+function sudokuMasks(grid) {
+  if (!Array.isArray(grid) || grid.length !== 9) return null;
+  const rows = new Uint16Array(9);
+  const cols = new Uint16Array(9);
+  const boxes = new Uint16Array(9);
+  for (let r = 0; r < 9; r++) {
+    if (!Array.isArray(grid[r]) || grid[r].length !== 9) return null;
+    for (let c = 0; c < 9; c++) {
+      const n = grid[r][c];
+      if (n === 0) continue;
+      if (!Number.isInteger(n) || n < 1 || n > 9) return null;
+      const bit = 1 << n;
+      const b = boxIndex(r, c);
+      if ((rows[r] | cols[c] | boxes[b]) & bit) return null;
+      rows[r] |= bit;
+      cols[c] |= bit;
+      boxes[b] |= bit;
     }
-    return true;
   }
-
-  function solve() {
-    for (let r = 0; r < 9; r++) {
-      for (let c = 0; c < 9; c++) {
-        if (g[r][c] === 0) {
-          for (let num = 1; num <= 9; num++) {
-            if (isValid(r, c, num)) {
-              g[r][c] = num;
-              if (solve()) return true;
-              g[r][c] = 0;
-            }
-          }
-          return false;
-        }
-      }
-    }
-    return true;
-  }
-
-  return solve() ? g : null;
+  return { rows, cols, boxes };
 }
 
 function validateGrid(grid) {
+  return sudokuMasks(grid) !== null;
+}
+
+function solveSudoku(grid) {
+  const masks = sudokuMasks(grid);
+  if (!masks) return null;
+  const { rows, cols, boxes } = masks;
+  const g = grid.map(row => row.slice());
+  const empty = [];
   for (let r = 0; r < 9; r++) {
     for (let c = 0; c < 9; c++) {
-      if (grid[r][c] !== 0) {
-        const num = grid[r][c];
-        grid[r][c] = 0;
-        for (let c2 = 0; c2 < 9; c2++) {
-          if (c2 !== c && grid[r][c2] === num) { grid[r][c] = num; return false; }
-        }
-        for (let r2 = 0; r2 < 9; r2++) {
-          if (r2 !== r && grid[r2][c] === num) { grid[r][c] = num; return false; }
-        }
-        const br = 3 * Math.floor(r / 3);
-        const bc = 3 * Math.floor(c / 3);
-        for (let r2 = br; r2 < br + 3; r2++) {
-          for (let c2 = bc; c2 < bc + 3; c2++) {
-            if ((r2 !== r || c2 !== c) && grid[r2][c2] === num) { grid[r][c] = num; return false; }
-          }
-        }
-        grid[r][c] = num;
-      }
+      if (!g[r][c]) empty.push({ r, c, b: boxIndex(r, c) });
     }
   }
-  return true;
+
+  function solve() {
+    // Prioriza a casa com menos opções. Zero opções invalida o ramo.
+    let best = null, options = 0, min = 10;
+    for (const cell of empty) {
+      const { r, c, b } = cell;
+      if (g[r][c]) continue;
+      const bits = 0x3fe & ~(rows[r] | cols[c] | boxes[b]); // bits 1 a 9
+      if (!bits) return false;
+      let count = 0;
+      for (let x = bits; x; x &= x - 1) count++;
+      if (count < min) {
+        best = cell;
+        options = bits;
+        min = count;
+      }
+    }
+    if (!best) return true;
+    const { r, c, b } = best;
+    for (; options; options &= options - 1) {
+      const bit = options & -options;
+      g[r][c] = Math.log2(bit);
+      rows[r] |= bit;
+      cols[c] |= bit;
+      boxes[b] |= bit;
+      if (solve()) return true;
+      rows[r] &= ~bit;
+      cols[c] &= ~bit;
+      boxes[b] &= ~bit;
+      g[r][c] = 0;
+    }
+    return false;
+  }
+
+  return solve() ? g : null;
 }
 
 if (typeof window !== 'undefined') {
@@ -326,8 +341,10 @@ async function cwFill(answer, opts) {
   let ok = 0, erros = [];
   let palavraAtual = -1, contadorPalavra = 0;
   for (const item of fila) {
+    window.__g1Run?.progress?.(contadorPalavra, fila.length, 'casas');
     const d = human ? Math.round((180 + Math.random() * 260) / speed) : Math.round(45 / speed);
     await sleepMs(d);
+    await window.__g1Run?.checkpoint();
     const lido = await cwTypeInto(item.cell, item.letra);
     if (lido === item.letra) ok++;
     else erros.push({ col: item.col, row: item.row, quer: item.letra, ficou: lido });
@@ -416,17 +433,9 @@ if (typeof window !== 'undefined') {
  *    <g transform="translate(col row)"> com um <text> folha (a letra).
  *    O viewBox é "-0.5 -0.5 12 12" (1 unidade = 1 célula).
  *
- *  • O jogador marca uma palavra ARRASTANDO o mouse (mousedown → mousemove →
- *    mouseup) sobre as células. O handler do jogo lê `event.offsetX/offsetY`
- *    (NÃO clientX/clientY) e calcula:
- *        col = floor(offsetX / (largura * 1.2) * 12)
- *    O `×1.2` compensa o devicePixelRatio do Chrome/Edge.
- *
- *  • É Svelte 5 com EVENT DELEGATION: `Q("mousedown", I, Tt)`, `Q("mousemove",
- *    I, y)`, `Q("mouseup", I, wt)`. Eventos sintéticos (dispatchEvent, inclusive
- *    os do CDP) NÃO acionam a seleção — testado de todas as formas. Por isso
- *    NÃO automatizamos a marcação: DESTACAMOS as respostas na grade e o jogador
- *    marca com o mouse (decisão de projeto: "só deixar as palavras em highlight").
+ *  • No modo Resolver o mousedown inicia o gesto, mas é o PRIMEIRO mousemove
+ *    que escolhe a casa inicial. Confirmação: .suggestion.matched do site.
+ *    O modo assistido só destaca e não dispara eventos.
  *
  *  • O GABARITO vem do JSON ESTÁTICO do próprio site — mesma origem, portanto
  *    `fetch` simples, sem CORS, sem permissão extra, sem nada rodando no PC:
@@ -616,16 +625,28 @@ if (typeof window !== 'undefined') {
       ].join(';');
       document.body.appendChild(leg);
     }
-    leg.innerHTML =
-      '<div style="font-weight:700;margin-bottom:6px">Palavras (' + palavras.length + ')</div>' +
-      palavras.map(w =>
-        '<div style="display:flex;align-items:center;gap:7px;margin:3px 0">' +
-        '<span style="width:11px;height:11px;border-radius:3px;background:' + w.cor + ';display:inline-block"></span>' +
-        '<span>' + w.palavra + '</span>' +
-        '<span style="opacity:.6;font-size:11px">' + w.casas.length + '</span>' +
-        '</div>').join('') +
-      '<div style="opacity:.6;font-size:11px;margin-top:7px">' +
-      'Marque na grade arrastando o mouse.</div>';
+    leg.replaceChildren();
+    const titulo = document.createElement('div');
+    titulo.textContent = 'Palavras (' + palavras.length + ')';
+    titulo.style.cssText = 'font-weight:700;margin-bottom:6px';
+    leg.appendChild(titulo);
+    for (const w of palavras) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:7px;margin:3px 0';
+      const swatch = document.createElement('span');
+      swatch.style.cssText = 'width:11px;height:11px;border-radius:3px;display:inline-block;background:' + w.cor;
+      const word = document.createElement('span');
+      word.textContent = w.palavra;
+      const count = document.createElement('span');
+      count.textContent = String(w.casas.length);
+      count.style.cssText = 'opacity:.6;font-size:11px';
+      row.append(swatch, word, count);
+      leg.appendChild(row);
+    }
+    const hint = document.createElement('div');
+    hint.textContent = 'Marque na grade arrastando o mouse.';
+    hint.style.cssText = 'opacity:.6;font-size:11px;margin-top:7px';
+    leg.appendChild(hint);
   };
 
   /**
@@ -675,6 +696,58 @@ if (typeof window !== 'undefined') {
 
     return { ok: true, palavras: palavras.length, marcadas: postos, faltou: faltou, svg: svg };
   };
+
+  WS.play = async function (palavras, opts = {}) {
+    let marcadas = 0;
+    const fail = erro => ({ ok: false, marcadas, erro });
+    const svg = WS.findSvg();
+    if (!svg || !palavras.length) return fail('Grade ou palavras ausentes');
+    const norm = s => WS.norm(s).replace(/\s+/g, '');
+    const suggestion = word => [...document.querySelectorAll('.suggestion')]
+      .find(el => norm(el.textContent) === norm(word));
+    const matched = word => suggestion(word)?.classList.contains('matched');
+    // Verifica todo o roteiro antes de alterar a partida.
+    for (const { palavra, casas } of palavras) {
+      const text = casas.map(c => WS.gDe(svg, ...c)?.querySelector('text')?.textContent).join('');
+      if (!suggestion(palavra) || norm(text) !== norm(palavra)) {
+        return fail('Grade diferente do gabarito. Recarregue a página.');
+      }
+    }
+    WS.clear();
+    const speed = opts.speed || 1;
+    for (const { palavra, casas } of palavras) {
+      await window.__g1Run?.checkpoint();
+      window.__g1Run?.progress?.(marcadas, palavras.length, 'palavras');
+      if (matched(palavra)) { marcadas++; continue; }
+      if (!svg.isConnected || !svg.getScreenCTM()) return fail('Grade indisponível');
+      const mouse = (type, cell) => {
+        const point = new DOMPoint(...cell).matrixTransform(svg.getScreenCTM());
+        svg.dispatchEvent(new MouseEvent(type, {
+          bubbles: true, cancelable: true, view: window, buttons: type === 'mouseup' ? 0 : 1,
+          clientX: point.x, clientY: point.y
+        }));
+      };
+      let pos = casas[0];
+      mouse('mousedown', pos);
+      try {
+        for (const cell of casas) {
+          await window.__g1Run?.checkpoint();
+          pos = cell;
+          mouse('mousemove', pos);
+          if (opts.human !== false) await sleep((35 + Math.random() * 45) / speed);
+        }
+      } finally {
+        mouse('mouseup', pos);
+      }
+      for (let i = 0; i < 24 && !matched(palavra); i++) await sleep(50);
+      if (!matched(palavra)) return fail('O jogo não confirmou ' + palavra + '. Tente Só mostrar.');
+      marcadas++;
+      window.__g1Run?.progress?.(marcadas, palavras.length, 'palavras');
+      if (opts.human !== false) await sleep((300 + Math.random() * 250) / speed);
+    }
+    return { ok: true, marcadas };
+  };
+  window.wsPlay = WS.play;
 
   WS.CORES = CORES;
   window.__g1Wordsearch = WS;
@@ -845,35 +918,41 @@ if (typeof window !== 'undefined') {
       document.body.appendChild(el);
     }
     const cor = CORES_JOGO[titulo.toLowerCase()] || '#4FC3F7';
-    const esc = s => String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const mk = (tag, text, css) => {
+      const n = document.createElement(tag);
+      if (text != null) n.textContent = String(text);
+      if (css) n.style.cssText = css;
+      return n;
+    };
 
-    let h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">' +
-      '<span style="width:9px;height:9px;border-radius:50%;background:' + cor + '"></span>' +
-      '<b style="flex:1;font-size:13.5px">' + esc(titulo) + '</b>' +
-      '<span style="opacity:.65;font-size:11px">G1 Helper</span>' +
-      '<button id="__g1g_fechar" style="all:unset;cursor:pointer;opacity:.7;padding:0 3px">✕</button></div>';
+    const cab = mk('div', null, 'display:flex;align-items:center;gap:8px;margin-bottom:8px');
+    cab.appendChild(mk('span', null, 'width:9px;height:9px;border-radius:50%;background:' + cor));
+    cab.appendChild(mk('b', titulo, 'flex:1;font-size:13.5px'));
+    cab.appendChild(mk('span', 'G1 Helper', 'opacity:.65;font-size:11px'));
+    const fechar = mk('button', '✕', 'all:unset;cursor:pointer;opacity:.7;padding:0 3px');
+    fechar.id = '__g1g_fechar';
+    cab.appendChild(fechar);
+    el.appendChild(cab);
 
-    if (sub) h += '<div style="opacity:.78;font-size:12px;margin:-3px 0 9px">' + esc(sub) + '</div>';
-
+    if (sub) el.appendChild(mk('div', sub, 'opacity:.78;font-size:12px;margin:-3px 0 9px'));
     for (const s of (secoes || [])) {
-      if (s.titulo) h += '<div style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;' +
-        'opacity:.55;margin:10px 0 5px">' + esc(s.titulo) + '</div>';
-      if (s.html) { h += s.html; continue; }
+      if (s.titulo) el.appendChild(mk('div', s.titulo,
+        'font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.55;margin:10px 0 5px'));
+      // Nenhum chamador atual usa s.html. Se um módulo futuro precisar de HTML,
+      // ele deve construir nós DOM, não reabrir um sink de HTML.
+      if (s.html) { el.appendChild(mk('div', s.html)); continue; }
       for (const it of (s.itens || [])) {
-        h += '<div style="display:flex;align-items:center;gap:7px;margin:3px 0">' +
-          (it.cor ? '<span style="width:10px;height:10px;border-radius:3px;background:' + it.cor + ';flex:0 0 auto"></span>' : '') +
-          '<span style="flex:1">' + esc(it.txt) + '</span>' +
-          (it.nota ? '<span style="opacity:.55;font-size:11px">' + esc(it.nota) + '</span>' : '') +
-          '</div>';
+        const row = mk('div', null, 'display:flex;align-items:center;gap:7px;margin:3px 0');
+        if (it.cor) row.appendChild(mk('span', null,
+          'width:10px;height:10px;border-radius:3px;background:' + it.cor + ';flex:0 0 auto'));
+        row.appendChild(mk('span', it.txt, 'flex:1'));
+        if (it.nota) row.appendChild(mk('span', it.nota, 'opacity:.55;font-size:11px'));
+        el.appendChild(row);
       }
     }
-    if (rodape) h += '<div style="opacity:.55;font-size:11px;margin-top:10px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px">' +
-      esc(rodape) + '</div>';
-
-    el.innerHTML = h;
-    const x = document.getElementById('__g1g_fechar');
-    if (x) x.onclick = GC.painelFechar;
+    if (rodape) el.appendChild(mk('div', rodape,
+      'opacity:.55;font-size:11px;margin-top:10px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px'));
+    fechar.onclick = GC.painelFechar;
     return el;
   };
 
@@ -1072,6 +1151,7 @@ if (typeof window !== 'undefined') {
 
   /** Clica a tecla do teclado virtual; cai para keydown se não achar o botão. */
   async function teclar(letra, tecladoEsperando, opts) {
+    await window.__g1Run?.checkpoint();
     const alvo = letra.toUpperCase();
     const btn = [...document.querySelectorAll('button.key')]
       .find(b => (b.textContent || '').trim().toUpperCase() === alvo);
@@ -1126,10 +1206,16 @@ if (typeof window !== 'undefined') {
     ], 'A resposta vem do próprio site — nada roda no seu PC.');
 
     window.gcPainelStatus('digitando…');
-    for (const c of r.palavra) await teclar(c, true, opts);
+    let typed = 0;
+    window.__g1Run?.progress?.(0, r.palavra.length, 'letras');
+    for (const c of r.palavra) {
+      await teclar(c, true, opts);
+      window.__g1Run?.progress?.(++typed, r.palavra.length, 'letras');
+    }
 
     if (opts.human !== false) await window.gcSleep(Math.round(320 / ((opts && opts.speed) || 1)));
 
+    await window.__g1Run?.checkpoint();
     window.gcPainelStatus('confirmando…');
     const ent = [...document.querySelectorAll('button.key')]
       .find(b => /enter/i.test((b.textContent || '').trim()));
@@ -1259,17 +1345,20 @@ if (typeof window !== 'undefined') {
     if (human) {
       let acc = '';
       for (const c of String(palavra)) {
+        await window.__g1Run?.checkpoint();
         window.gcTecla(inp, c);            // 1º keydown limpa o firstLoad
         acc += c;
         window.gcSetValor(inp, acc);
         await window.gcDelay(opts, 80, 190);
       }
     } else {
+      await window.__g1Run?.checkpoint();
       window.gcTecla(inp, String(palavra)[0] || 'a');
       window.gcSetValor(inp, palavra);
     }
 
     await window.gcDelay(opts, 90, 180);
+    await window.__g1Run?.checkpoint();
     window.gcTecla(inp, 'Enter');
     return true;
   };
@@ -1320,6 +1409,7 @@ if (typeof window !== 'undefined') {
     await painelLista(puz, feitas, 'começando… o jogo aceita as palavras na hora.');
 
     for (let i = 0; i < alvo.length; i++) {
+      window.__g1Run?.progress?.(i, alvo.length, 'palavras');
       const w = alvo[i];
       window.gcPainelStatus('digitando ' + (i + 1) + '/' + alvo.length + ': ' + w.word);
       await S.digitarPalavra(w.word, opts);
@@ -1470,16 +1560,19 @@ if (typeof window !== 'undefined') {
     await painelGrupos(puz, feitos, 'começando…');
 
     for (const gi of alvos) {
+      window.__g1Run?.progress?.(detalhes.length, alvos.length, 'grupos');
       const g = grupos[gi];
       if (!g) continue;
       window.gcPainelStatus('grupo ' + (gi + 1) + ': ' + g.nome);
 
       // limpa seleção anterior, se houver
       const limpar = [...document.querySelectorAll('button')].find(b => /^\s*limpar\s*$/i.test((b.textContent || '').trim()));
+      await window.__g1Run?.checkpoint();
       if (limpar) { limpar.click(); await window.gcSleep(260); }
 
       const clicadas = [];
       for (const p of g.palavras) {
+        await window.__g1Run?.checkpoint();
         const cel = await acharCelula(p);
         if (!cel) continue;
         window.gcCliqueReal(cel);
@@ -1492,6 +1585,7 @@ if (typeof window !== 'undefined') {
       }
 
       await window.gcDelay(opts, 220, 420);
+      await window.__g1Run?.checkpoint();
       const conf = [...document.querySelectorAll('button')].find(b => /^\s*confirmar\s*$/i.test((b.textContent || '').trim()));
       if (!conf) { detalhes.push({ grupo: g.nome, erro: 'sem botão Confirmar' }); continue; }
       window.gcCliqueReal(conf);
@@ -1685,20 +1779,29 @@ if (typeof window !== 'undefined') {
       clientX: pt.x, clientY: pt.y, button: 0, buttons: buttons
     });
 
-    cv.dispatchEvent(mk('mousedown', p.casas[0], 1));
-    await window.gcSleep(120);
-    for (let i = 1; i < p.casas.length; i++) {
-      const a = p.casas[i - 1], b = p.casas[i];
-      for (let s = 1; s <= (opts.fast ? 1 : 5); s++) {
-        cv.dispatchEvent(mk('mousemove', {
-          x: Math.round(a.x + (b.x - a.x) * s / 5),
-          y: Math.round(a.y + (b.y - a.y) * s / 5)
-        }, 1));
-        if (!opts.fast) await window.gcSleep(22);
+    await window.__g1Run?.checkpoint();
+    let pos = p.casas[0];
+    cv.dispatchEvent(mk('mousedown', pos, 1));
+    try {
+      await window.gcSleep(120);
+      const steps = opts.fast ? 1 : 5;
+      for (let i = 1; i < p.casas.length; i++) {
+        const a = p.casas[i - 1], b = p.casas[i];
+        for (let s = 1; s <= steps; s++) {
+          await window.__g1Run?.checkpoint();
+          pos = {
+            x: Math.round(a.x + (b.x - a.x) * s / steps),
+            y: Math.round(a.y + (b.y - a.y) * s / steps)
+          };
+          cv.dispatchEvent(mk('mousemove', pos, 1));
+          window.__g1Run?.progress?.((i - 1) * steps + s, (p.casas.length - 1) * steps, 'passos');
+          if (!opts.fast) await window.gcSleep(22 / (opts.speed || 1));
+        }
       }
+      await window.gcSleep(150);
+    } finally {
+      cv.dispatchEvent(mk('mouseup', pos, 0));
     }
-    await window.gcSleep(150);
-    cv.dispatchEvent(mk('mouseup', p.casas[p.casas.length - 1], 0));
     await window.gcSleep(1400);
 
     const depois = L.display();
@@ -1913,6 +2016,7 @@ if (typeof window !== 'undefined') {
       let ultimo = -1;
       while (!parar) {
         await sleep(1500);
+        if (parar) break;
         const c = achadas();
         if (c !== ultimo) { ultimo = c; desenhar(); }
       }
@@ -2117,6 +2221,7 @@ if (typeof window !== 'undefined') {
    * `gd` é a detecção do content.js (pode vir nulo e é re-detectada aqui).
    */
   R.revelar = async function (gd, opts) {
+    R.limparTudo(true);
     await window.gcFecharBloqueios(5);
     const g = gd || (window.__g1Helper ? await window.__g1Helper.detectGridWithRetry(6000) : null);
     if (!g) return { ok: false, erro: 'nenhum jogo detectado' };
@@ -2142,9 +2247,94 @@ if (typeof window !== 'undefined') {
 
   /** Remove todas as marcas (modo assistido) e, se pedido, o painel. */
   R.limparTudo = function (fecharPainel) {
+    document.getElementById('__g1_hint')?.remove();
+    window.wsClear?.();
     if (R._soletraParar) R._soletraParar();
     limpar(document);
     if (fecharPainel && typeof window.gcPainelFechar === 'function') window.gcPainelFechar();
+    return { ok: true };
+  };
+
+  // Uma dica por vez. Nunca envie a lista completa ao popup.
+  async function hints(g) {
+    const at = (row, col) => `Linha ${row} · Coluna ${col}`;
+    switch (g.strategy) {
+      case 'dito': {
+        const answer = await window.__g1Dito.palavraDeHoje();
+        if (answer.erro) throw Error(answer.erro);
+        return Array.from(answer.palavra, (letter, i) => [`Letra ${i + 1}`, letter]);
+      }
+      case 'soletra': {
+        const puzzle = await window.__g1Soletra.loadPuzzle();
+        return puzzle.word_list.map(w => [w.pangram ? 'Pangrama' : 'Palavra', w.word]);
+      }
+      case 'combinado': {
+        const game = window.__g1Combinado;
+        const groups = game.grupos(await game.loadPuzzle());
+        return groups.flatMap((group, i) => group.palavras.map(word => [`Grupo ${i + 1}`, word]));
+      }
+      case 'labirinto': {
+        const game = window.__g1Labirinto;
+        const puzzle = await game.loadPuzzle();
+        return Array.from(game.direcoes(puzzle.solution_path), (arrow, i) => [`Passo ${i + 1}`, arrow]);
+      }
+      case 'wordsearch': {
+        const found = [...document.querySelectorAll('.suggestion.matched')].map(s => window.gcNorm(s.textContent));
+        return window.wsSolve(await window.wsLoadPuzzle())
+          .filter(w => !found.includes(window.gcNorm(w.palavra)))
+          .map(w => [at(w.casas[0][1] + 1, w.casas[0][0] + 1), w.palavra]);
+      }
+      case 'crossword': {
+        const { sol } = await window.cwLoadAnswer();
+        return g.cells.filter(c => !c.valor && sol[`${c.col},${c.row}`])
+          .map(c => [at(c.row + 1, c.col + 1), sol[`${c.col},${c.row}`]]);
+      }
+      default: {
+        const grid = window.__g1Helper.solutionFor(g);
+        if (!grid) throw Error('Confira os números preenchidos.');
+        return g.cells.filter(c => !c.given && c.value === 0)
+          .map(c => [at(c.row, c.col), grid[c.row - 1][c.col - 1]]);
+      }
+    }
+  }
+
+  window.g1Hint = async function (g) {
+    if (!g) return { ok: false, erro: 'Abra a partida antes de pedir uma dica.' };
+    const items = await hints(g);
+    R.limparTudo(true);
+    if (!items.length) return { ok: false, erro: 'Não há mais dicas disponíveis.' };
+    const host = document.createElement('div');
+    host.id = '__g1_hint';
+    host.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483647';
+    const root = host.attachShadow({mode:'open'});
+    const box = document.createElement('section');
+    box.style.cssText = 'background:#171923;color:#e9ebf2;font:14px system-ui;border-radius:16px;padding:14px;width:min(244px,calc(100vw - 54px));box-shadow:0 4px 20px #0004';
+    root.append(box);
+    const label = document.createElement('div');
+    label.style.color = '#b6c1cf';
+    const value = document.createElement('strong');
+    value.style.cssText = 'display:block;color:#4ecdc4;font-size:25px;margin:6px 0 12px;overflow-wrap:anywhere';
+    value.setAttribute('aria-live','polite');
+    const next = document.createElement('button');
+    const close = document.createElement('button');
+    for (const btn of [next,close]) {
+      btn.style.cssText = 'font:600 14px system-ui;color:white;background:#34394c;padding:10px;border:0;border-radius:8px;margin-right:6px;cursor:pointer';
+    }
+    close.textContent = 'Fechar';
+    close.onclick = () => host.remove();
+    let index = 0;
+    function show() {
+      const [title, answer] = items[index++];
+      label.textContent = `${title}  ·  ${index}/${items.length}`;
+      value.textContent = answer;
+      next.disabled = index === items.length;
+      next.textContent = next.disabled ? 'Última dica' : 'Próxima dica';
+      next.style.opacity = next.disabled ? '.65' : '1';
+    }
+    next.onclick = show;
+    box.append(label, value, next, close);
+    document.body.append(host);
+    show();
     return { ok: true };
   };
 
@@ -2599,6 +2789,7 @@ if (typeof window !== 'undefined') {
   async function fillCellG1(cell, value, delay) {
     cell.click.click();
     await sleep(delay);
+    await checkpoint();
     for (const k of document.querySelectorAll('.btn-key')) {
       if ((k.innerText || '').trim() === String(value)) {
         k.click();
@@ -2721,6 +2912,8 @@ if (typeof window !== 'undefined') {
     const human = opts.human !== false;
     const speed = opts.speed || 1;
     const filled = [];
+    const total = gd.cells.filter(c => !c.given && c.value === 0).length;
+    progress(0, total, 'casas');
     for (const cell of gd.cells) {
       if (cell.given) continue;                       // não mexe em célula fixa
       const want = solution[cell.row - 1][cell.col - 1];
@@ -2728,6 +2921,7 @@ if (typeof window !== 'undefined') {
       if (cell.value === want) continue;              // já está correto
       if (cell.value !== 0) continue;                 // não sobrescreve chute existente
 
+      await checkpoint();
       // modo humanizado: pausa variável, como quem pensa antes de digitar
       const d = human ? Math.round((220 + Math.random() * 320) / speed) : Math.round(70 / speed);
 
@@ -2738,6 +2932,7 @@ if (typeof window !== 'undefined') {
       else { cell.click.click(); ok = true; await sleep(d); }
 
       if (ok) filled.push({ row: cell.row, col: cell.col, value: want });
+      progress(filled.length, total, 'casas');
 
       // a cada ~12 células, uma pausa maior (quem joga de verdade para e olha)
       if (human && filled.length && filled.length % 12 === 0) {
@@ -2857,6 +3052,12 @@ if (typeof window !== 'undefined') {
    * MODO ASSISTIDO: mostra a solução na página sem jogar. Quem preenche é o
    * usuário — nada é digitado, nada é submetido (ver revelar.js).
    */
+  async function hint() {
+    if (activeRun) return { ok:false, erro:'Uma resolução está em andamento.' };
+    try { return await window.g1Hint(detectGrid()); }
+    catch (e) { return { ok:false, erro:e.message }; }
+  }
+
   async function actionRevelar(opts) {
     if (typeof revelarJogo !== 'function') {
       return { success: false, reason: 'modulo-assistido-ausente' };
@@ -2868,7 +3069,155 @@ if (typeof window !== 'undefined') {
     return Object.assign({ success: !!r.ok, strategy: gd.strategy, modo: 'assistido' }, r);
   }
 
-  async function actionFill(solution, opts) {
+  // Uma execução por aba. O popup pode fechar sem interromper o controle.
+  let activeRun = null;
+  function startRun(remote = false) {
+    if (activeRun) return null;
+    window.revelarLimpar?.(true);
+    const bar = document.createElement('div');
+    bar.id = '__g1_run';
+    bar.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483647';
+    const root = bar.attachShadow({ mode: 'open' });
+    const group = document.createElement('div');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Controle da resolução');
+    const panel = document.createElement('section');
+    panel.style.cssText = 'background:#171923;color:#e9ebf2;padding:14px;width:min(270px,calc(100vw - 54px));border:1px solid #353949;border-radius:16px;box-shadow:0 5px 20px #0004;font:14px system-ui;font-variant-numeric:tabular-nums';
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;justify-content:space-between;gap:8px';
+    const title = document.createElement('b');
+    const percent = document.createElement('b');
+    percent.style.color = '#4ecdc4';
+    header.append(title, percent);
+    const meter = document.createElement('progress');
+    meter.setAttribute('aria-label','Progresso da resolução');
+    meter.style.cssText = 'display:block;width:100%;height:12px;margin:7px 0;accent-color:#4ecdc4';
+    const info = document.createElement('div');
+    info.style.cssText = 'color:#b6c1cf;margin-bottom:12px;font-size:13px';
+    group.style.cssText = 'display:flex;gap:8px';
+    panel.append(header, meter, info, group);
+    root.append(panel);
+
+    function button(label, key, color, handler) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = label;
+      el.title = 'Alt+Shift+' + key;
+      el.style.cssText = 'font:600 14px system-ui;border:0;border-radius:9px;min-height:38px;padding:0 14px;cursor:pointer;color:white;background:' + color;
+      el.style.flex = '1';
+      el.onmousedown = e => e.preventDefault(); // não tirar o foco do jogo
+      el.onclick = handler;
+      group.append(el);
+      return el;
+    }
+    const state = { id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'), remote, cancelled: false };
+    let resume, pausedAt, started, last = 0;
+    function render() {
+      title.textContent = state.cancelled ? 'Cancelando…' : resume ? 'Pausado' : 'Resolvendo';
+      if (!started) info.textContent = 'Preparando a partida…';
+    }
+    state.update = (done, total, unit) => {
+      if (!(total > 0) || done < 0 || done > total || state.cancelled) return;
+      if (started == null || total !== meter.max || done < last) started = performance.now();
+      last = done;
+      meter.max = total;
+      meter.value = done;
+      percent.textContent = Math.floor(100 * done / total) + '%';
+      const eta = Math.ceil(((pausedAt ?? performance.now()) - started) * (total - done) / (1000 * done));
+      const time = eta >= 60 ? `${Math.floor(eta / 60)}min ${eta % 60}s` : `${eta}s`;
+      info.textContent = `${done}/${total} ${unit} · ` + (!done ? 'Estimando…' : done === total ? 'Conferindo…' : `~${time} restantes`);
+    };
+    render();
+    function toggle() {
+      if (state.cancelled) return;
+      if (resume) {
+        resume();
+        resume = null;
+        if (started != null) started += performance.now() - pausedAt;
+        pausedAt = null;
+        state.wait = null;
+        pause.textContent = 'Pausar';
+      } else {
+        pausedAt = performance.now();
+        state.wait = new Promise(resolve => { resume = resolve; });
+        pause.textContent = 'Continuar';
+      }
+      render();
+    }
+    function cancel() {
+      state.cancelled = true;
+      resume?.();
+      pause.disabled = stop.disabled = true;
+      render();
+    }
+    function shortcut(e) {
+      if (!e.altKey || !e.shiftKey || !['KeyP', 'KeyC'].includes(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) e.code === 'KeyP' ? toggle() : cancel();
+    }
+    const pause = button('Pausar', 'P', '#17655e', toggle);
+    const stop = button('Cancelar', 'C', '#522837', cancel);
+    document.body.append(bar);
+    window.addEventListener('keydown', shortcut, true);
+    state.close = () => {
+      resume?.();
+      window.removeEventListener('keydown', shortcut, true);
+      bar.remove();
+      activeRun = null;
+    };
+    activeRun = state;
+    return state;
+  }
+
+  async function checkpoint() {
+    const state = activeRun;
+    if (!state) return;
+    while (state.wait && !state.cancelled && state === activeRun) await state.wait;
+    if (state.cancelled || state !== activeRun) throw new Error('Cancelado');
+  }
+  function progress(done, total, unit) { activeRun?.update(done, total, unit); }
+  window.__g1Run = { checkpoint, progress };
+
+  async function controlled(task) {
+    const state = startRun();
+    if (!state) return { success: false, reason: 'busy' };
+    try {
+      const result = await task();
+      if (!state.cancelled) return result;
+    } catch (e) {
+      if (!state.cancelled) throw e;
+    } finally {
+      state.close();
+    }
+    return { success: false, cancelled: true, reason: 'Cancelado' };
+  }
+
+  const actionFill = (solution, opts) => controlled(() => fillGame(solution, opts));
+  const actionAuto = opts => controlled(() => autoGame(opts));
+
+  async function playWordsearch(opts) {
+    try {
+      const puzzle = await wsLoadPuzzle();
+      const palavras = wsSolve(puzzle);
+      if (palavras.length !== puzzle.suggestions.length) {
+        return { success: false, reason: 'Gabarito incompleto. Nenhuma seleção iniciada.' };
+      }
+      await checkpoint();
+      if (!palavras.length) return { success: false, reason: 'Nenhuma palavra encontrada' };
+      const res = await window.wsPlay(palavras, opts || {});
+      const success = !!res.ok && res.marcadas === palavras.length;
+      return {
+        success, strategy: 'wordsearch', palavras: palavras.length,
+        confirmadas: res.marcadas, lista: palavras.map(w => w.palavra),
+        reason: success ? undefined : res.erro || 'Nem todas as palavras foram confirmadas'
+      };
+    } catch (e) {
+      return { success: false, strategy: 'wordsearch', reason: String(e.message || e) };
+    }
+  }
+
+  async function fillGame(solution, opts) {
     const gd = detected || await detectGridWithRetry(4000);
     if (!gd) return { success: false, reason: 'no-grid', diag: diagnosePage() };
     detected = gd;
@@ -2876,23 +3225,7 @@ if (typeof window !== 'undefined') {
     const porModulo = await resolverJogo(gd, opts);
     if (porModulo) return porModulo;
 
-    // Caça-Palavras: destaca as respostas na grade (o jogador marca com o mouse).
-    // O componente é Svelte 5 com event delegation — eventos sintéticos não
-    // acionam a seleção do jogo (ver docs/REFERENCIA.md §8).
-    if (gd.strategy === 'wordsearch') {
-      try {
-        const puz = await wsLoadPuzzle();
-        const palavras = wsSolve(puz);
-        const res = await wsHighlight(palavras, opts || {});
-        return {
-          success: !!res.ok, strategy: 'wordsearch', palavras: palavras.length,
-          marcadas: res.marcadas, faltou: (res.faltou || []).length,
-          lista: palavras.map(w => w.palavra + ' (' + w.direcao + ', ' + w.casas.length + ')')
-        };
-      } catch (e) {
-        return { success: false, reason: 'wordsearch-json: ' + String(e.message || e) };
-      }
-    }
+    if (gd.strategy === 'wordsearch') return playWordsearch(opts);
 
     // Palavras cruzadas: preenche com o gabarito do JSON (aqui eventos sintéticos bastam)
     if (gd.strategy === 'crossword') {
@@ -2914,7 +3247,7 @@ if (typeof window !== 'undefined') {
     return { success: true, filled: done.length, strategy: gd.strategy };
   }
 
-  async function actionAuto(opts) {
+  async function autoGame(opts) {
     const gd = await detectGridWithRetry(6000);
     if (!gd) return { success: false, reason: 'no-grid-detected', diag: diagnosePage() };
     detected = gd;
@@ -2922,20 +3255,7 @@ if (typeof window !== 'undefined') {
     const porModulo = await resolverJogo(gd, opts);
     if (porModulo) return porModulo;
 
-    if (gd.strategy === 'wordsearch') {
-      try {
-        const puz = await wsLoadPuzzle();
-        const palavras = wsSolve(puz);
-        const res = await wsHighlight(palavras, opts || {});
-        return {
-          success: !!res.ok, strategy: 'wordsearch', filled: 0, totalEmpty: 0,
-          palavras: palavras.length, marcadas: res.marcadas,
-          lista: palavras.map(w => w.palavra)
-        };
-      } catch (e) {
-        return { success: false, reason: 'wordsearch-json: ' + String(e.message || e) };
-      }
-    }
+    if (gd.strategy === 'wordsearch') return playWordsearch(opts);
 
     if (gd.strategy === 'crossword') {
       try {
@@ -2969,6 +3289,21 @@ if (typeof window !== 'undefined') {
 
     const run = async () => {
       try {
+        if (A === 'run-start') {
+          const state = startRun(true);
+          return state ? { ok: true, id: state.id } : { ok: false, error: 'busy' };
+        }
+        if (A === 'run-check' || A === 'run-end') {
+          if (!activeRun?.remote || activeRun.id !== msg.id) return { ok: false };
+          if (A === 'run-end') activeRun.close();
+          else {
+            if (msg.progress) progress(msg.progress.done, msg.progress.total, msg.progress.unit);
+            try { await checkpoint(); }
+            catch { return { ok: false, cancelled: true }; }
+          }
+          return { ok: true };
+        }
+        if (A === 'hint') return await hint();
         if (A === 'diagnose') return { diag: diagnosePage() };
         if (A === 'detect') return await actionDetect();
         if (A === 'extract') return await actionExtract();
@@ -3003,7 +3338,7 @@ if (typeof window !== 'undefined') {
     window.__g1Helper = {
       diagnosePage, detectGrid, detectGridWithRetry, extractGrid, solutionFor,
       fillCells, actionDetect, actionExtract, actionSolve, actionAuto, actionFill,
-      actionRevelar, resolverJogo, JOGOS_MODULO
+      hint, actionRevelar, resolverJogo, JOGOS_MODULO
     };
   }
 
@@ -3044,7 +3379,7 @@ if (typeof window !== 'undefined') {
     { id: 'soletra', nome: 'Soletra', emoji: '🔤', acao: 'Digitar as palavras', ver: 'Mostrar as palavras', url: '/jogos/soletra/' },
     { id: 'combinado', nome: 'Combinado', emoji: '🧩', acao: 'Resolver os 4 grupos', ver: 'Mostrar os grupos', url: '/jogos/combinado/' },
     { id: 'labirinto', nome: 'Labirinto', emoji: '🌀', acao: 'Mostrar o caminho (você traça)', ver: 'Mostrar o caminho', url: '/jogos/labirinto/' },
-    { id: 'wordsearch', nome: 'Caça-Palavras', emoji: '🔎', acao: 'Destacar as palavras', ver: 'Destacar as palavras', url: '/jogos/caca-palavras/' },
+    { id: 'wordsearch', nome: 'Caça-Palavras', emoji: '🔎', acao: 'Selecionar as palavras', ver: 'Destacar as palavras', url: '/jogos/caca-palavras/' },
     { id: 'crossword', nome: 'Cruzadas', emoji: '⬜', acao: 'Preencher o tabuleiro', ver: 'Mostrar as letras', url: '/jogos/palavras-cruzadas/' },
     { id: 'g1', nome: 'Sudoku (G1)', emoji: '🔢', acao: 'Resolver e preencher', ver: 'Mostrar os números', url: '/jogos/sudoku/' }
   ];
@@ -3122,6 +3457,7 @@ if (typeof window !== 'undefined') {
   display:flex;justify-content:space-between;margin-bottom:6px}
 #${ID_CARD} .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#171923;
   border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:4px}
+#${ID_CARD} #__g1u_acoes{grid-template-columns:1fr 1fr}
 #${ID_CARD} .seg button{padding:7px 4px;border:none;border-radius:6px;cursor:pointer;
   background:transparent;color:#8b93a7;font:600 11.5px/1 inherit}
 #${ID_CARD} .seg button.on{background:#4ecdc4;color:#06231f}
@@ -3171,6 +3507,7 @@ if (typeof window !== 'undefined') {
           <button data-acao="automatico">Resolver</button>
         </div>
         <button class="acao" id="__g1u_acao" disabled>—</button>
+        <button id="__g1u_hint" style="background:#252938;color:#4ecdc4;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Uma dica por vez</button>
         <div class="aviso" id="__g1u_aviso" hidden></div>
         <div class="sec">
           <div class="t"><span>Ritmo</span><small id="__g1u_nota"></small></div>
@@ -3179,6 +3516,7 @@ if (typeof window !== 'undefined') {
             <button data-modo="normal">Normal</button>
             <button data-modo="rapido">Rápido</button>
           </div>
+          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#4ecdc4;margin:8px 0 0;cursor:pointer">
         </div>
         <div class="sec">
           <div class="t"><span>Jogos</span><small>clique para abrir</small></div>
@@ -3209,6 +3547,18 @@ if (typeof window !== 'undefined') {
         if (j) window.open(j.url, '_blank');
       });
       c.querySelector('#__g1u_acao').onclick = () => UI.executar();
+      c.querySelector('#__g1u_hint').onclick = async () => {
+        const result = await window.__g1Helper.hint();
+        if (result.ok) UI.fechar(); else UI.log(result.erro);
+      };
+      const slider = c.querySelector('#__g1u_speed');
+      slider.value = ler('__g1u_speed', 1);
+      slider.oninput = () => {
+        UI.modo = 'personalizado';
+        gravar(CHAVE_RITMO, UI.modo);
+        gravar('__g1u_speed', slider.value);
+        UI.pintarRitmo();
+      };
     }
 
     UI.pintarRitmo();
@@ -3226,7 +3576,7 @@ if (typeof window !== 'undefined') {
     if (n) n.textContent = MODOS_ACAO[UI.modoAcao] || '';
     // o ritmo só faz diferença quando o helper joga
     const blocoRitmo = card.querySelector('#__g1u_seg');
-    if (blocoRitmo) blocoRitmo.parentElement.style.opacity = UI.modoAcao === 'assistido' ? '.45' : '1';
+    if (blocoRitmo) blocoRitmo.parentElement.hidden = UI.modoAcao === 'assistido';
     UI.pintarBotao();
   };
 
@@ -3247,7 +3597,9 @@ if (typeof window !== 'undefined') {
       b.classList.toggle('on', b.dataset.modo === UI.modo);
     });
     const n = card.querySelector('#__g1u_nota');
-    if (n) n.textContent = (RITMOS[UI.modo] || RITMOS.humano).nota;
+    const slider = card.querySelector('#__g1u_speed');
+    if (RITMOS[UI.modo]) slider.value = RITMOS[UI.modo].speed;
+    if (n) n.textContent = slider.value.replace('.', ',') + '×' + (UI.modo === 'rapido' ? ' · direto' : ' · gradual');
   };
 
   UI.pintarChips = function () {
@@ -3353,7 +3705,7 @@ if (typeof window !== 'undefined') {
   UI.executar = async function () {
     if (!UI.jogo) return;
     const acaoEl = document.getElementById('__g1u_acao');
-    const opts = RITMOS[UI.modo] || RITMOS.humano;
+    const opts = RITMOS[UI.modo] || {human:true, speed:document.getElementById('__g1u_speed').valueAsNumber};
     acaoEl.disabled = true;
     UI.log('trabalhando… (ritmo ' + UI.modo + ')');
 
@@ -3382,6 +3734,8 @@ if (typeof window !== 'undefined') {
       }
 
       const r = await window.__g1Helper.actionAuto(opts);
+      if (r?.cancelled) { UI.log('Resolução cancelada.'); return; }
+      if (r?.reason === 'busy') { UI.log('Já existe uma resolução em andamento.'); return; }
       if (!r) { UI.log('sem resposta da página'); return; }
       if (r.error) { UI.log('erro: ' + r.error); return; }
 
@@ -3390,6 +3744,7 @@ if (typeof window !== 'undefined') {
         if (r.palavras) partes.push(r.palavras + ' palavras');
         if (r.marcadas) partes.push(r.marcadas + ' células destacadas');
         if (r.filled) partes.push(r.filled + ' células preenchidas');
+        if (r.confirmadas != null) partes.push(r.confirmadas + ' confirmadas');
         if (r.palavra) partes.push('palavra: ' + r.palavra);
         if (r.placar) partes.push('placar ' + r.placar);
         if (r.pontosAprox) partes.push('~' + r.pontosAprox + ' pts');
@@ -3434,7 +3789,7 @@ if (typeof window !== 'undefined') {
 
   UI.iniciar = function () {
     UI.modo = String(ler(CHAVE_RITMO, 'humano') || 'humano');
-    if (!RITMOS[UI.modo]) UI.modo = 'humano';
+    if (!RITMOS[UI.modo] && UI.modo !== 'personalizado') UI.modo = 'humano';
     UI.modoAcao = String(ler(CHAVE_ACAO, 'assistido') || 'assistido');
     if (!MODOS_ACAO[UI.modoAcao]) UI.modoAcao = 'assistido';
     montar();

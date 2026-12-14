@@ -87,17 +87,20 @@
     if (human) {
       let acc = '';
       for (const c of String(palavra)) {
+        await window.__g1Run?.checkpoint();
         window.gcTecla(inp, c);            // 1º keydown limpa o firstLoad
         acc += c;
         window.gcSetValor(inp, acc);
         await window.gcDelay(opts, 80, 190);
       }
     } else {
+      await window.__g1Run?.checkpoint();
       window.gcTecla(inp, String(palavra)[0] || 'a');
       window.gcSetValor(inp, palavra);
     }
 
     await window.gcDelay(opts, 90, 180);
+    await window.__g1Run?.checkpoint();
     window.gcTecla(inp, 'Enter');
     return true;
   };
@@ -148,6 +151,7 @@
     await painelLista(puz, feitas, 'começando… o jogo aceita as palavras na hora.');
 
     for (let i = 0; i < alvo.length; i++) {
+      window.__g1Run?.progress?.(i, alvo.length, 'palavras');
       const w = alvo[i];
       window.gcPainelStatus('digitando ' + (i + 1) + '/' + alvo.length + ': ' + w.word);
       await S.digitarPalavra(w.word, opts);

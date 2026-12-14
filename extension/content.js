@@ -441,6 +441,7 @@
   async function fillCellG1(cell, value, delay) {
     cell.click.click();
     await sleep(delay);
+    await checkpoint();
     for (const k of document.querySelectorAll('.btn-key')) {
       if ((k.innerText || '').trim() === String(value)) {
         k.click();
@@ -563,6 +564,8 @@
     const human = opts.human !== false;
     const speed = opts.speed || 1;
     const filled = [];
+    const total = gd.cells.filter(c => !c.given && c.value === 0).length;
+    progress(0, total, 'casas');
     for (const cell of gd.cells) {
       if (cell.given) continue;                       // não mexe em célula fixa
       const want = solution[cell.row - 1][cell.col - 1];
@@ -570,6 +573,7 @@
       if (cell.value === want) continue;              // já está correto
       if (cell.value !== 0) continue;                 // não sobrescreve chute existente
 
+      await checkpoint();
       // modo humanizado: pausa variável, como quem pensa antes de digitar
       const d = human ? Math.round((220 + Math.random() * 320) / speed) : Math.round(70 / speed);
 
@@ -580,6 +584,7 @@
       else { cell.click.click(); ok = true; await sleep(d); }
 
       if (ok) filled.push({ row: cell.row, col: cell.col, value: want });
+      progress(filled.length, total, 'casas');
 
       // a cada ~12 células, uma pausa maior (quem joga de verdade para e olha)
       if (human && filled.length && filled.length % 12 === 0) {
@@ -699,6 +704,12 @@
    * MODO ASSISTIDO: mostra a solução na página sem jogar. Quem preenche é o
    * usuário — nada é digitado, nada é submetido (ver revelar.js).
    */
+  async function hint() {
+    if (activeRun) return { ok:false, erro:'Uma resolução está em andamento.' };
+    try { return await window.g1Hint(detectGrid()); }
+    catch (e) { return { ok:false, erro:e.message }; }
+  }
+
   async function actionRevelar(opts) {
     if (typeof revelarJogo !== 'function') {
       return { success: false, reason: 'modulo-assistido-ausente' };
@@ -710,7 +721,155 @@
     return Object.assign({ success: !!r.ok, strategy: gd.strategy, modo: 'assistido' }, r);
   }
 
-  async function actionFill(solution, opts) {
+  // Uma execução por aba. O popup pode fechar sem interromper o controle.
+  let activeRun = null;
+  function startRun(remote = false) {
+    if (activeRun) return null;
+    window.revelarLimpar?.(true);
+    const bar = document.createElement('div');
+    bar.id = '__g1_run';
+    bar.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483647';
+    const root = bar.attachShadow({ mode: 'open' });
+    const group = document.createElement('div');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Controle da resolução');
+    const panel = document.createElement('section');
+    panel.style.cssText = 'background:#171923;color:#e9ebf2;padding:14px;width:min(270px,calc(100vw - 54px));border:1px solid #353949;border-radius:16px;box-shadow:0 5px 20px #0004;font:14px system-ui;font-variant-numeric:tabular-nums';
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;justify-content:space-between;gap:8px';
+    const title = document.createElement('b');
+    const percent = document.createElement('b');
+    percent.style.color = '#4ecdc4';
+    header.append(title, percent);
+    const meter = document.createElement('progress');
+    meter.setAttribute('aria-label','Progresso da resolução');
+    meter.style.cssText = 'display:block;width:100%;height:12px;margin:7px 0;accent-color:#4ecdc4';
+    const info = document.createElement('div');
+    info.style.cssText = 'color:#b6c1cf;margin-bottom:12px;font-size:13px';
+    group.style.cssText = 'display:flex;gap:8px';
+    panel.append(header, meter, info, group);
+    root.append(panel);
+
+    function button(label, key, color, handler) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = label;
+      el.title = 'Alt+Shift+' + key;
+      el.style.cssText = 'font:600 14px system-ui;border:0;border-radius:9px;min-height:38px;padding:0 14px;cursor:pointer;color:white;background:' + color;
+      el.style.flex = '1';
+      el.onmousedown = e => e.preventDefault(); // não tirar o foco do jogo
+      el.onclick = handler;
+      group.append(el);
+      return el;
+    }
+    const state = { id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'), remote, cancelled: false };
+    let resume, pausedAt, started, last = 0;
+    function render() {
+      title.textContent = state.cancelled ? 'Cancelando…' : resume ? 'Pausado' : 'Resolvendo';
+      if (!started) info.textContent = 'Preparando a partida…';
+    }
+    state.update = (done, total, unit) => {
+      if (!(total > 0) || done < 0 || done > total || state.cancelled) return;
+      if (started == null || total !== meter.max || done < last) started = performance.now();
+      last = done;
+      meter.max = total;
+      meter.value = done;
+      percent.textContent = Math.floor(100 * done / total) + '%';
+      const eta = Math.ceil(((pausedAt ?? performance.now()) - started) * (total - done) / (1000 * done));
+      const time = eta >= 60 ? `${Math.floor(eta / 60)}min ${eta % 60}s` : `${eta}s`;
+      info.textContent = `${done}/${total} ${unit} · ` + (!done ? 'Estimando…' : done === total ? 'Conferindo…' : `~${time} restantes`);
+    };
+    render();
+    function toggle() {
+      if (state.cancelled) return;
+      if (resume) {
+        resume();
+        resume = null;
+        if (started != null) started += performance.now() - pausedAt;
+        pausedAt = null;
+        state.wait = null;
+        pause.textContent = 'Pausar';
+      } else {
+        pausedAt = performance.now();
+        state.wait = new Promise(resolve => { resume = resolve; });
+        pause.textContent = 'Continuar';
+      }
+      render();
+    }
+    function cancel() {
+      state.cancelled = true;
+      resume?.();
+      pause.disabled = stop.disabled = true;
+      render();
+    }
+    function shortcut(e) {
+      if (!e.altKey || !e.shiftKey || !['KeyP', 'KeyC'].includes(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) e.code === 'KeyP' ? toggle() : cancel();
+    }
+    const pause = button('Pausar', 'P', '#17655e', toggle);
+    const stop = button('Cancelar', 'C', '#522837', cancel);
+    document.body.append(bar);
+    window.addEventListener('keydown', shortcut, true);
+    state.close = () => {
+      resume?.();
+      window.removeEventListener('keydown', shortcut, true);
+      bar.remove();
+      activeRun = null;
+    };
+    activeRun = state;
+    return state;
+  }
+
+  async function checkpoint() {
+    const state = activeRun;
+    if (!state) return;
+    while (state.wait && !state.cancelled && state === activeRun) await state.wait;
+    if (state.cancelled || state !== activeRun) throw new Error('Cancelado');
+  }
+  function progress(done, total, unit) { activeRun?.update(done, total, unit); }
+  window.__g1Run = { checkpoint, progress };
+
+  async function controlled(task) {
+    const state = startRun();
+    if (!state) return { success: false, reason: 'busy' };
+    try {
+      const result = await task();
+      if (!state.cancelled) return result;
+    } catch (e) {
+      if (!state.cancelled) throw e;
+    } finally {
+      state.close();
+    }
+    return { success: false, cancelled: true, reason: 'Cancelado' };
+  }
+
+  const actionFill = (solution, opts) => controlled(() => fillGame(solution, opts));
+  const actionAuto = opts => controlled(() => autoGame(opts));
+
+  async function playWordsearch(opts) {
+    try {
+      const puzzle = await wsLoadPuzzle();
+      const palavras = wsSolve(puzzle);
+      if (palavras.length !== puzzle.suggestions.length) {
+        return { success: false, reason: 'Gabarito incompleto. Nenhuma seleção iniciada.' };
+      }
+      await checkpoint();
+      if (!palavras.length) return { success: false, reason: 'Nenhuma palavra encontrada' };
+      const res = await window.wsPlay(palavras, opts || {});
+      const success = !!res.ok && res.marcadas === palavras.length;
+      return {
+        success, strategy: 'wordsearch', palavras: palavras.length,
+        confirmadas: res.marcadas, lista: palavras.map(w => w.palavra),
+        reason: success ? undefined : res.erro || 'Nem todas as palavras foram confirmadas'
+      };
+    } catch (e) {
+      return { success: false, strategy: 'wordsearch', reason: String(e.message || e) };
+    }
+  }
+
+  async function fillGame(solution, opts) {
     const gd = detected || await detectGridWithRetry(4000);
     if (!gd) return { success: false, reason: 'no-grid', diag: diagnosePage() };
     detected = gd;
@@ -718,23 +877,7 @@
     const porModulo = await resolverJogo(gd, opts);
     if (porModulo) return porModulo;
 
-    // Caça-Palavras: destaca as respostas na grade (o jogador marca com o mouse).
-    // O componente é Svelte 5 com event delegation — eventos sintéticos não
-    // acionam a seleção do jogo (ver docs/REFERENCIA.md §8).
-    if (gd.strategy === 'wordsearch') {
-      try {
-        const puz = await wsLoadPuzzle();
-        const palavras = wsSolve(puz);
-        const res = await wsHighlight(palavras, opts || {});
-        return {
-          success: !!res.ok, strategy: 'wordsearch', palavras: palavras.length,
-          marcadas: res.marcadas, faltou: (res.faltou || []).length,
-          lista: palavras.map(w => w.palavra + ' (' + w.direcao + ', ' + w.casas.length + ')')
-        };
-      } catch (e) {
-        return { success: false, reason: 'wordsearch-json: ' + String(e.message || e) };
-      }
-    }
+    if (gd.strategy === 'wordsearch') return playWordsearch(opts);
 
     // Palavras cruzadas: preenche com o gabarito do JSON (aqui eventos sintéticos bastam)
     if (gd.strategy === 'crossword') {
@@ -756,7 +899,7 @@
     return { success: true, filled: done.length, strategy: gd.strategy };
   }
 
-  async function actionAuto(opts) {
+  async function autoGame(opts) {
     const gd = await detectGridWithRetry(6000);
     if (!gd) return { success: false, reason: 'no-grid-detected', diag: diagnosePage() };
     detected = gd;
@@ -764,20 +907,7 @@
     const porModulo = await resolverJogo(gd, opts);
     if (porModulo) return porModulo;
 
-    if (gd.strategy === 'wordsearch') {
-      try {
-        const puz = await wsLoadPuzzle();
-        const palavras = wsSolve(puz);
-        const res = await wsHighlight(palavras, opts || {});
-        return {
-          success: !!res.ok, strategy: 'wordsearch', filled: 0, totalEmpty: 0,
-          palavras: palavras.length, marcadas: res.marcadas,
-          lista: palavras.map(w => w.palavra)
-        };
-      } catch (e) {
-        return { success: false, reason: 'wordsearch-json: ' + String(e.message || e) };
-      }
-    }
+    if (gd.strategy === 'wordsearch') return playWordsearch(opts);
 
     if (gd.strategy === 'crossword') {
       try {
@@ -811,6 +941,21 @@
 
     const run = async () => {
       try {
+        if (A === 'run-start') {
+          const state = startRun(true);
+          return state ? { ok: true, id: state.id } : { ok: false, error: 'busy' };
+        }
+        if (A === 'run-check' || A === 'run-end') {
+          if (!activeRun?.remote || activeRun.id !== msg.id) return { ok: false };
+          if (A === 'run-end') activeRun.close();
+          else {
+            if (msg.progress) progress(msg.progress.done, msg.progress.total, msg.progress.unit);
+            try { await checkpoint(); }
+            catch { return { ok: false, cancelled: true }; }
+          }
+          return { ok: true };
+        }
+        if (A === 'hint') return await hint();
         if (A === 'diagnose') return { diag: diagnosePage() };
         if (A === 'detect') return await actionDetect();
         if (A === 'extract') return await actionExtract();
@@ -845,7 +990,7 @@
     window.__g1Helper = {
       diagnosePage, detectGrid, detectGridWithRetry, extractGrid, solutionFor,
       fillCells, actionDetect, actionExtract, actionSolve, actionAuto, actionFill,
-      actionRevelar, resolverJogo, JOGOS_MODULO
+      hint, actionRevelar, resolverJogo, JOGOS_MODULO
     };
   }
 

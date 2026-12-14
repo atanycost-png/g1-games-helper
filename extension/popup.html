@@ -33,6 +33,7 @@
       </div>
 
       <button id="acao" class="btn btn-primario" disabled>—</button>
+      <button class="btn btn-fantasma" style="margin-top:6px;width:100%;color:#4ecdc4" id="dica">Uma dica por vez</button>
       <div class="linha">
         <button id="detectar" class="btn btn-fantasma">Reler a página</button>
         <button id="limpar" class="btn btn-fantasma">Limpar marcas</button>
@@ -41,6 +42,7 @@
 
     <!-- Ritmo -->
     <section class="bloco">
+      <div id="ajuste-ritmo">
       <div class="bloco-titulo">
         <span>Ritmo</span>
         <small id="ritmo-nota">humano</small>
@@ -50,20 +52,18 @@
         <button data-modo="normal">Normal</button>
         <button data-modo="rapido">Rápido</button>
       </div>
+      <input id="velocidade" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#4ecdc4;margin:8px 0 0;cursor:pointer">
+      </div>
       <label class="check">
         <input type="checkbox" id="fechar-popup" checked>
-        Fechar o popup ao agir (a página recupera o foco e o jogo não pausa)
+        Fechar o popup ao agir
       </label>
     </section>
 
-    <!-- Menu de jogos -->
-    <section class="bloco">
-      <div class="bloco-titulo">
-        <span>Jogos suportados</span>
-        <small id="menu-nota">clique para abrir</small>
-      </div>
+    <details class="bloco">
+      <summary>Jogos suportados</summary>
       <div id="chips" class="chips"></div>
-    </section>
+    </details>
 
     <div id="log" class="log"></div>
   </div>

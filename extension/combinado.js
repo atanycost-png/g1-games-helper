@@ -108,16 +108,19 @@
     await painelGrupos(puz, feitos, 'começando…');
 
     for (const gi of alvos) {
+      window.__g1Run?.progress?.(detalhes.length, alvos.length, 'grupos');
       const g = grupos[gi];
       if (!g) continue;
       window.gcPainelStatus('grupo ' + (gi + 1) + ': ' + g.nome);
 
       // limpa seleção anterior, se houver
       const limpar = [...document.querySelectorAll('button')].find(b => /^\s*limpar\s*$/i.test((b.textContent || '').trim()));
+      await window.__g1Run?.checkpoint();
       if (limpar) { limpar.click(); await window.gcSleep(260); }
 
       const clicadas = [];
       for (const p of g.palavras) {
+        await window.__g1Run?.checkpoint();
         const cel = await acharCelula(p);
         if (!cel) continue;
         window.gcCliqueReal(cel);
@@ -130,6 +133,7 @@
       }
 
       await window.gcDelay(opts, 220, 420);
+      await window.__g1Run?.checkpoint();
       const conf = [...document.querySelectorAll('button')].find(b => /^\s*confirmar\s*$/i.test((b.textContent || '').trim()));
       if (!conf) { detalhes.push({ grupo: g.nome, erro: 'sem botão Confirmar' }); continue; }
       window.gcCliqueReal(conf);

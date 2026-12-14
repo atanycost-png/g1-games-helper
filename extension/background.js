@@ -167,7 +167,7 @@ async function clearBlockers(tabId, plan, speed, human) {
 // executor do plano
 // ────────────────────────────────────────────────────────────────────────────
 
-async function runPlan(tabId, plan, opts) {
+async function runPlan(tabId, plan, opts, checkpoint) {
   const speed = opts.speed || 1;
   const human = opts.human !== false;
   const useKeyboard = !!opts.useKeyboard;
@@ -180,6 +180,7 @@ async function runPlan(tabId, plan, opts) {
   await clearBlockers(tabId, plan, speed, human);
 
   for (const cell of plan.cells) {
+    await checkpoint(done, plan.cells.length, 'casas');
     // 0) o tabuleiro está mesmo recebendo o clique? (o anúncio volta sempre)
     const hitExpr = `(() => { const el = document.elementFromPoint(${cell.x}, ${cell.y}); return el ? el.tagName : 'null'; })()`;
     let hit = await evaluate(tabId, hitExpr);
@@ -196,10 +197,12 @@ async function runPlan(tabId, plan, opts) {
 
     // 1) seleciona a célula no canvas
     await moveMouse(tabId, pos, cell, speed, human);
+    await checkpoint();
     await clickAt(tabId, cell, speed, human);
     pos = { x: cell.x, y: cell.y };
     await sleep((human ? rnd(120, 260) : 60) / speed);
 
+    await checkpoint();
     // 2) digita o valor (numpad clicado, ou teclado se pedido)
     if (useKeyboard) {
       await typeDigit(tabId, cell.value, speed);
@@ -208,6 +211,7 @@ async function runPlan(tabId, plan, opts) {
       const np = plan.numpad[String(cell.value)];
       if (!np) { errors.push(`sem numpad para ${cell.value}`); continue; }
       await moveMouse(tabId, pos, np, speed, human);
+      await checkpoint();
       await clickAt(tabId, np, speed, human);
       pos = { x: np.x, y: np.y };
     }
@@ -222,8 +226,6 @@ async function runPlan(tabId, plan, opts) {
     chrome.action.setBadgeText({ tabId, text: `${done}/${plan.cells.length}` }).catch(() => {});
   }
 
-  // limpa o badge
-  setTimeout(() => chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {}), 4000);
   return { done, total: plan.cells.length, errors };
 }
 
@@ -237,7 +239,7 @@ async function runPlan(tabId, plan, opts) {
  * passagem no mousemove). Não se aplica easing aqui — o caminho é a solução e
  * precisa ser seguido à risca.
  */
-async function runDrag(tabId, plan, opts) {
+async function runDrag(tabId, plan, opts, checkpoint) {
   const human = opts.human !== false;
   const speed = opts.speed || 1;
   const pts = (plan && plan.pontos) || [];
@@ -247,27 +249,29 @@ async function runDrag(tabId, plan, opts) {
   await cmd(tabId, 'Input.dispatchMouseEvent',
     { type: 'mouseMoved', x: p0.x, y: p0.y, button: 'none', buttons: 0 });
   await sleep(human ? rnd(120, 260) / speed : 30);
+  await checkpoint();
   await cmd(tabId, 'Input.dispatchMouseEvent',
     { type: 'mousePressed', x: p0.x, y: p0.y, button: 'left', buttons: 1, clickCount: 1 });
-  await sleep(human ? rnd(150, 300) / speed : 40);
-
   let done = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const p = pts[i];
+  try {
+    await sleep(human ? rnd(150, 300) / speed : 40);
+    for (let i = 1; i < pts.length; i++) {
+      await checkpoint(done, pts.length - 1, 'passos');
+      const p = pts[i];
+      await cmd(tabId, 'Input.dispatchMouseEvent',
+        { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
+      done++;
+      if (human) await sleep(rnd(14, 30) / speed);
+      if (i % 60 === 0) chrome.action.setBadgeText({ tabId, text: `${i}/${pts.length}` }).catch(() => {});
+    }
+    await sleep(human ? rnd(140, 280) / speed : 40);
+  } finally {
+    const pf = pts[done];
     await cmd(tabId, 'Input.dispatchMouseEvent',
-      { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
-    done++;
-    if (human) await sleep(rnd(14, 30) / speed);
-    if (i % 60 === 0) chrome.action.setBadgeText({ tabId, text: `${i}/${pts.length}` }).catch(() => {});
+      { type: 'mouseReleased', x: pf.x, y: pf.y, button: 'left', buttons: 0, clickCount: 1 });
   }
-
-  const pf = pts[pts.length - 1];
-  await sleep(human ? rnd(140, 280) / speed : 40);
-  await cmd(tabId, 'Input.dispatchMouseEvent',
-    { type: 'mouseReleased', x: pf.x, y: pf.y, button: 'left', buttons: 0, clickCount: 1 });
   await sleep(500);
 
-  setTimeout(() => chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {}), 3500);
   return { done: done, total: pts.length, errors: [] };
 }
 
@@ -280,18 +284,35 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   (async () => {
     const tabId = msg.tabId;
-    let attached = false;
+    let attached = false, id, response;
+    const notify = (action, progress) => chrome.tabs.sendMessage(tabId, { action, id, progress }, { frameId: 0 });
+    async function checkpoint(done, total, unit) {
+      const state = await notify('run-check', total ? {done, total, unit} : undefined);
+      if (!state?.ok) {
+        if (state?.cancelled) throw Object.assign(new Error('Cancelado'), { cancelled: true });
+        throw new Error('Sessão interrompida');
+      }
+    }
     try {
+      const start = await notify('run-start');
+      if (!start?.ok || !start.id) throw new Error(start?.error || 'Controle indisponível');
+      id = start.id;
       await attach(tabId);
       attached = true;
-      const res = msg.type === 'cdpDrag'
-        ? await runDrag(tabId, msg.plan, msg.opts || {})
-        : await runPlan(tabId, msg.plan, msg.opts || {});
-      sendResponse({ success: true, ...res });
+      await checkpoint();
+      const execute = msg.type === 'cdpDrag' ? runDrag : runPlan;
+      const res = await execute(tabId, msg.plan, msg.opts || {}, checkpoint);
+      response = { success: !res.errors.length, error: res.errors[0], ...res };
     } catch (e) {
-      sendResponse({ success: false, error: String((e && e.message) || e) });
+      response = { success: false, cancelled: !!e.cancelled, error: String(e.message || e) };
     } finally {
       if (attached) await detach(tabId);
+      if (id) {
+        try { await notify('run-end'); }
+        catch (e) { console.warn('Aba indisponível ao encerrar:', e.message); }
+        chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+      }
+      sendResponse(response);
     }
   })();
 

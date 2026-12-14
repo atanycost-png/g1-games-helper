@@ -17,7 +17,7 @@ da base de palavras embutida no bundle do jogo. Tudo roda no cliente.
 | 🔤 **Soletra** (Spelling Bee) | digita as palavras do `soletra.json` | ✅ validado (12 palavras/rodada) |
 | 🧩 **Combinado** (Connections) | agrupa pelas `groups` + `words` do `combinado.json` | ✅ validado |
 | 🌀 **Labirinto** | traça o `solution_path` do `labirinto.json` com arrasto real | ✅ validado |
-| 🔎 **Caça-Palavras** | **destaca** as respostas na grade (`answer` + `suggestions`) | ✅ validado |
+| 🔎 **Caça-Palavras** | destaca ou seleciona as palavras e verifica a confirmação do jogo | ✅ validado |
 | ⬜ **Palavras Cruzadas** (mini e grande) | preenche pelo `cruzada_mini.json` / `cruzada.json` | ✅ validado (74/74 células) |
 | 🌐 **Sudoku.com** | lê `localStorage['main_game']` e preenche o canvas | ✅ validado (43 células, 0 erros) |
 | 📋 **Grade HTML 9×9** / **Formulário 9×9** | fallbacks genéricos | nunca exercitados em site real |
@@ -133,6 +133,33 @@ e **nunca** tocam no estado do jogo: a detecção inclusive as ignora, então ro
 o helper de novo continua enxergando o tabuleiro como ele realmente está.
 *Limpar marcas* (no popup) remove tudo.
 
+## Dicas, velocidade e progresso
+
+- **Uma dica por vez** abre um cartão sem preencher nem enviar nada. Use
+  **Próxima dica** para trocar a resposta visível. A sequência usa a partida
+  no momento do pedido; feche e peça de novo para reler a grade.
+- Sudoku e Cruzadas indicam linha e coluna. Dito revela uma letra, Soletra uma
+  palavra, Combinado uma palavra do grupo, Caça-Palavras uma palavra e sua
+  posição inicial, e Labirinto uma direção por vez.
+- Em **Resolver**, arraste o controle de **0,5× a 4×**. A preferência fica salva
+  para as próximas partidas. O ajuste altera as pausas, não o relógio do jogo.
+  Os três atalhos continuam disponíveis; Rápido usa entrada direta.
+- A barra mostra etapas percorridas, não pontuação. O tempo restante é uma
+  estimativa pela média das etapas, excluindo pausas. A preparação do jogo e
+  a confirmação final podem levar tempo adicional.
+
+## Pausar, continuar e cancelar
+
+Em **Resolver**, use a barra no canto inferior esquerdo da página. Você pode
+fechar o popup. Com o foco na página, **Alt+Shift+P** pausa ou continua;
+**Alt+Shift+C** cancela. Prefira os atalhos durante o arrasto do Labirinto
+para não deslocar o mouse.
+
+O controle vale para o helper, não para o relógio do jogo. Uma ação em curso
+pode terminar antes da pausa. Cancelar não desfaz jogadas. Não edite a grade
+em pausa: cancele antes de jogar manualmente. Só uma execução automática por
+aba é aceita. No modo **Só mostrar**, não há execução a controlar.
+
 ## Modo humanizado
 
 O ritmo (só faz diferença no modo **Resolver**) é aplicado em todos os jogos:
@@ -141,7 +168,7 @@ O ritmo (só faz diferença no modo **Resolver**) é aplicado em todos os jogos:
 - **Soletra** — digita cada palavra tecla a tecla, com pausa maior a cada 4;
 - **Combinado** — clica as 4 palavras com pausa entre elas e confirma o grupo;
 - **Labirinto** — arrasta o mouse casa por casa, com movimento interpolado;
-- **Caça-Palavras** — revela uma palavra por vez;
+- **Caça-Palavras** — seleciona uma palavra por vez e pula as já confirmadas;
 - **Sudoku / Cruzadas** — pausa de 220–540 ms por célula e pausa maior a cada ~12.
 
 ### O que "modo humano" significa
@@ -218,7 +245,9 @@ docs/REFERENCIA.md      # descobertas, evidências, pitfalls e histórico
 ## Testes
 
 ```bash
-npm test                   # unitário do solver (offline, sem browser)
+npm test                   # solver e controles (offline, sem browser)
+npm run test:controls      # fixtures locais: requer Python, Playwright e Chromium
+python test/mv3.py         # extensão instalada em Chromium de teste, canvas local
 npm run test:integration   # integração com fixture do G1 via CDP (precisa do Edge em 9222)
 
 python tools/test_jogos_cdp.py              # todos os jogos (injeta a extensão real)

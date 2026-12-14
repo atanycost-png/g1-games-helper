@@ -106,6 +106,7 @@
 
   /** Clica a tecla do teclado virtual; cai para keydown se não achar o botão. */
   async function teclar(letra, tecladoEsperando, opts) {
+    await window.__g1Run?.checkpoint();
     const alvo = letra.toUpperCase();
     const btn = [...document.querySelectorAll('button.key')]
       .find(b => (b.textContent || '').trim().toUpperCase() === alvo);
@@ -160,10 +161,16 @@
     ], 'A resposta vem do próprio site — nada roda no seu PC.');
 
     window.gcPainelStatus('digitando…');
-    for (const c of r.palavra) await teclar(c, true, opts);
+    let typed = 0;
+    window.__g1Run?.progress?.(0, r.palavra.length, 'letras');
+    for (const c of r.palavra) {
+      await teclar(c, true, opts);
+      window.__g1Run?.progress?.(++typed, r.palavra.length, 'letras');
+    }
 
     if (opts.human !== false) await window.gcSleep(Math.round(320 / ((opts && opts.speed) || 1)));
 
+    await window.__g1Run?.checkpoint();
     window.gcPainelStatus('confirmando…');
     const ent = [...document.querySelectorAll('button.key')]
       .find(b => /enter/i.test((b.textContent || '').trim()));
