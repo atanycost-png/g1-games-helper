@@ -185,7 +185,7 @@
     await L.painel(progresso ? 'traço aplicado — confira a tela' : 'o jogo não aceitou o traço sintético');
 
     return {
-      ok: progresso, game: 'labirinto', word: p.word, clue: p.clue,
+      ok: completo, game: 'labirinto', word: p.word, clue: p.clue,
       display: depois, completo: completo,
       precisaCdp: !progresso,        // ← o popup decide usar chrome.debugger
       plano: p

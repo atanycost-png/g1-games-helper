@@ -1,6 +1,6 @@
 # Política de Privacidade — G1 Games Helper
 
-**Última atualização:** 23 de setembro de 2026
+**Última atualização:** 15 de dezembro de 2026
 
 ## Resumo
 
@@ -14,14 +14,13 @@ usuário ou servidor próprio.
 |---|---|---|
 | Conteúdo da página do jogo (DOM/SVG/canvas) | ler o tabuleiro e aplicar a jogada | só na aba aberta, em memória |
 | `localStorage`/`sessionStorage` **do próprio site do jogo** | ler o gabarito que o site já publica ao cliente (ex.: `main_game`) e guardar a URL do chunk já identificado | no domínio do site, como qualquer script da página |
-| `chrome.storage.local` | guardar **duas preferências suas**: o ritmo (Humano/Normal/Rápido) e a opção "fechar o popup ao agir" | localmente, no seu navegador |
+| `chrome.storage.local` | guardar tema, layout, movimento reduzido, fechamento do popup, modo, ritmo, velocidade e histórico local por jogo | localmente, no seu navegador |
 
 ## O que a extensão NÃO faz
 
-- Não envia dados para nenhum servidor (não existe backend).
+- Não envia o histórico do helper a servidores. O próprio jogo processa as jogadas.
 - Não lê, preenche nem armazena credenciais, senhas ou cookies de sessão.
-- Não acessa histórico de navegação, abas em segundo plano, e-mail, arquivos
-  locais ou dados de outros sites.
+- Não consulta o histórico de navegação. A versão completa declara `<all_urls>` para grades genéricas e carrega scripts também fora dos jogos. As variantes de loja limitam os scripts ao G1.
 - Não injeta anúncios, não afilia, não redireciona e não monetiza.
 - Não executa código remoto: todo o JavaScript vem empacotado na extensão
   (Manifest V3, sem `eval` e sem CDN).
@@ -30,7 +29,7 @@ usuário ou servidor próprio.
 
 As únicas requisições são feitas **para o próprio site do jogo, na origem dele**,
 para ler os arquivos que o site já entrega ao navegador (por exemplo
-`https://g1.globo.com/jogos/static/soletra.json`). Nenhum outro domínio é contatado.
+`https://g1.globo.com/jogos/static/soletra.json`). No userscript, o gerenciador pode buscar o ícone no GitHub. Abrir atalhos e jogar produz o tráfego normal do site.
 
 ## Permissões declaradas e justificativa
 
@@ -38,7 +37,7 @@ para ler os arquivos que o site já entrega ao navegador (por exemplo
 |---|---|
 | `activeTab` | agir apenas na aba em que você clicou no ícone |
 | `scripting` | injetar os módulos do jogo quando a página já estava aberta antes da instalação |
-| `storage` | guardar as duas preferências citadas acima |
+| `storage` | guardar o histórico e as preferências locais |
 | `debugger` | **apenas** nos jogos que são `<canvas>` e ignoram eventos sintéticos (Sudoku.com e o arrasto do Labirinto): é a única API de extensão que gera input real (`Input.dispatchMouseEvent`) |
 
 > Enquanto a permissão `debugger` estiver em uso, o navegador mostra a faixa
@@ -47,8 +46,11 @@ para ler os arquivos que o site já entrega ao navegador (por exemplo
 
 ## Remoção dos dados
 
-Desinstalar a extensão apaga `chrome.storage.local` (as duas preferências).
-Nada mais é retido, porque nada mais é guardado.
+O histórico guarda até 100 eventos por jogo (tipo, data e duração, sem gabaritos).
+Use **Histórico → Limpar histórico deste jogo**. Desinstalar a extensão remove
+`chrome.storage.local`, não o armazenamento do site. No userscript os dados ficam no
+gerenciador ou, na falta dessa API, em `localStorage` do domínio e podem ser lidos
+pelo próprio site. Para removê-los, use o gerenciador ou as opções de dados do site.
 
 ## Contato
 

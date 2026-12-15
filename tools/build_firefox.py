@@ -44,6 +44,18 @@ def transform() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(STORE, OUT)
+    # Bloqueio também no receptor: não basta esconder os botões do popup.
+    content = OUT / 'content.js'
+    source = content.read_text(encoding='utf-8')
+    marker = 'const A = msg && msg.action;'
+    if source.count(marker) != 1:
+        raise ValueError('Receptor de mensagens ausente ou ambíguo')
+    source = source.replace(marker, marker + """
+    if (!['ping','hint','detect','diagnose','extract','solve','revelar','limpar-marcas','limpar-painel'].includes(A)) {
+      sendResponse({success:false, error:'assistive-only'});
+      return;
+    }""")
+    content.write_text(source, encoding='utf-8', newline='\n')
 
     # O popup da variante Firefox é assistivo-only. Mesmo se o storage de uma
     # instalação anterior guardar "automatico", o build força o modo seguro.
@@ -92,6 +104,8 @@ def transform() -> None:
 
 def validate() -> list[str]:
     errors: list[str] = []
+    if 'assistive-only' not in (OUT/'content.js').read_text(encoding='utf-8'):
+        errors.append('receptor sem bloqueio de automação')
     manifest = json.loads((OUT / "manifest.json").read_text(encoding="utf-8"))
     if "debugger" in manifest.get("permissions", []):
         errors.append("permissão debugger presente")

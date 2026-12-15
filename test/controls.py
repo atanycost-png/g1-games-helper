@@ -59,4 +59,13 @@ with sync_playwright() as pw:
     page.evaluate('window.wsLoadPuzzle = () => ({suggestions:["SOL","LUA"]})')
     assert not page.evaluate('send({action:"auto"})')['success']
     print('PASS Caça-Palavras: destaca sem confundir com confirmação do jogo')
+    page.reload()
+    for script in ('solver', 'content'):
+        page.add_script_tag(path=ROOT / f'extension/{script}.js')
+    page.evaluate("document.querySelectorAll('.btn-key').forEach(b=>b.disabled=true)")
+    result = page.evaluate('__g1Helper.actionAuto({human:false,speed:20})')
+    assert not result['success'] and result['filled']==0, result
+    page.evaluate("document.querySelectorAll('.cell-text').forEach(e=>e.textContent='')")
+    assert page.evaluate('__g1Helper.detectGrid() === null')
+    print('PASS Sudoku: teclado inativo e grade sem pistas')
     browser.close()

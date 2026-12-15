@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "G1 Games Helper",
-  "version": "4.4.0",
+  "version": "4.4.1",
   "description": "Mostra a solução ou resolve os jogos do G1 (Sudoku, Dito, Soletra, Combinado, Labirinto, Caça-Palavras, Cruzadas).",
   "permissions": [
     "activeTab",

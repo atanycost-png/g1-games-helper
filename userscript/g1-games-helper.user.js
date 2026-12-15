@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         G1 Games Helper
 // @namespace    https://github.com/atanycost-png/g1-games-helper
-// @version      4.4.0
+// @version      4.4.1
 // @description  Mostra ou resolve Sudoku, Dito, Soletra, Combinado, Caça-Palavras e Cruzadas do G1; no Labirinto mostra o caminho.
 // @author       atanycost-png
 // @license      MIT
@@ -353,7 +353,7 @@ async function cwFill(answer, opts) {
     if (human && contadorPalavra % 4 === 0) await sleepMs(Math.round((450 + Math.random() * 700) / speed));
   }
 
-  return { success: true, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
+  return { success: erros.length === 0, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
 }
 
 /** Extrai o quadro no formato 9x9/矩形 usado pelo popup (para o mini-preview). */
@@ -420,7 +420,6 @@ async function cwEnsureGame(timeoutMs) {
 if (typeof window !== 'undefined') {
   window.__g1Crossword = { cwIsPage, cwDetect, cwLoadAnswer, cwFill, cwAsGrid, cwNorm, cwTypeInto, cwEnsureGame };
 }
-
 
 /* ---------- wordsearch.js ---------- */
 
@@ -1254,11 +1253,15 @@ if (typeof window !== 'undefined') {
     const urls = [...performance.getEntriesByType('resource')].map(r => r.name)
       .filter(u => new RegExp('/jogos/_astro/.*\\.js').test(u))
       .filter(u => !/ads|doubleclick|google|prebid|taboola|criteo|permutive|chartbeat|liadm|rubicon|amazon/i.test(u));
-    const ordem = cache ? [cache, ...urls.filter(u => u !== cache)] : urls;
+    // Prioriza a base do jogo e reutiliza os módulos versionados já carregados.
+    const indices = urls.filter(u => u.includes('/_astro/index.'));
+    const ordem = new Set([cache, ...indices, ...urls].filter(Boolean));
 
     for (const u of ordem) {
       try {
-        const t = await (await fetch(u, { cache: 'no-store' })).text();
+        const url = new URL(u);
+        if (url.origin !== location.origin || !/^\/jogos\/_astro\/.*\.js$/.test(url.pathname)) continue;
+        const t = await (await fetch(u, { cache: 'force-cache', mode: 'same-origin' })).text();
         const m = t.match(/JSON\.parse\('(\[\{"id":\d+,"date":\d+,"value":"[^"]+"\}[\s\S]*?\])'\)/);
         if (!m) continue;
         const lista = JSON.parse(m[1].replace(/\\'/g, "'"));
@@ -1270,7 +1273,8 @@ if (typeof window !== 'undefined') {
     return null;
   }
 
-  const chaveDia = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  const calendario = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const chaveDia = d => calendario.format(d);
 
   /** { palavra, data, total } da entrada de hoje. */
   D.palavraDeHoje = async function () {
@@ -1298,7 +1302,7 @@ if (typeof window !== 'undefined') {
       cls: [...r.children].map(c => String(c.className).replace(/svelte-\S+/g, '').trim())
     }));
     const usadas = linhas.filter(l => l.texto).length;
-    const vencedora = linhas.find(l => l.cls.length && l.cls.every(c => /correct/.test(c)));
+    const vencedora = linhas.find(l => l.cls.length && l.cls.every(c => /\bcorrect\b/.test(c)));
     const mesmaPalavra = !palavraDoDia || !vencedora ||
       window.gcNorm(vencedora.texto) === window.gcNorm(palavraDoDia);
     const tela = document.body.innerText.replace(/\s+/g, ' ');
@@ -1374,7 +1378,7 @@ if (typeof window !== 'undefined') {
     let typed = 0;
     window.__g1Run?.progress?.(0, r.palavra.length, 'letras');
     for (const c of r.palavra) {
-      await teclar(c, true, opts);
+      await teclar(c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''), true, opts);
       window.__g1Run?.progress?.(++typed, r.palavra.length, 'letras');
     }
 
@@ -1403,7 +1407,7 @@ if (typeof window !== 'undefined') {
       ] }
     ], fim.acertou ? 'Parabéns! O próximo desafio sai à meia-noite.' : 'Se não fechou, clique em Detectar de novo.');
 
-    return { ok: true, palavra: r.palavra, acertou: fim.acertou, tentativas: fim.tentativasUsadas };
+    return { ok: fim.acertou, palavra: r.palavra, acertou: fim.acertou, tentativas: fim.tentativasUsadas };
   };
 
   D.panelData = async function () {
@@ -1417,7 +1421,6 @@ if (typeof window !== 'undefined') {
   window.ditoSolve = D.solve;
   window.ditoEstado = D.estado;
 })();
-
 
 /* ---------- soletra.js ---------- */
 
@@ -1577,12 +1580,21 @@ if (typeof window !== 'undefined') {
       window.__g1Run?.progress?.(i, alvo.length, 'palavras');
       const w = alvo[i];
       window.gcPainelStatus('digitando ' + (i + 1) + '/' + alvo.length + ': ' + w.word);
-      await S.digitarPalavra(w.word, opts);
-      await window.gcSleep(Math.round(420 / ((opts && opts.speed) || 1)));
-
-      // o jogo conta sozinho: se o placar subiu, a palavra foi aceita
-      const c = S.contador();
-      const agora = c ? c.achadas : placar;
+      // O placar depende da animação do site, não da velocidade escolhida.
+      let agora = placar;
+      for (let tentativa = 0; tentativa < 2 && agora === placar; tentativa++) {
+        const atual = S.contador()?.achadas ?? placar;
+        if (atual > placar) {
+          agora = atual;
+          break;
+        }
+        await S.digitarPalavra(w.word, opts);
+        for (let i = 0; i < 10 && agora === placar; i++) {
+          await window.gcSleep(100);
+          agora = S.contador()?.achadas ?? placar;
+        }
+      }
+      await window.gcSleep(230);
       if (agora > placar) {
         feitas.add(w.word); pontos += w.score; placar = agora;
       } else {
@@ -1597,7 +1609,7 @@ if (typeof window !== 'undefined') {
       (fim.total || puz.word_count) + ' · ~' + pontos + ' pts');
 
     return {
-      ok: true, game: 'soletra', letras: puz.letters,
+      ok: fim.achadas > 0 && fim.achadas === (fim.total || puz.word_count) || (alvo.length > 0 && feitas.size === alvo.length), game: 'soletra', letras: puz.letters,
       tentadas: alvo.length, confirmadas: feitas.size,
       rejeitadas: falhas.length ? falhas.join(' ') : null,
       placar: fim.achadas + '/' + (fim.total || puz.word_count),
@@ -1611,7 +1623,6 @@ if (typeof window !== 'undefined') {
   window.soletraSolve = S.solve;
   window.soletraPuzzle = S.loadPuzzle;
 })();
-
 
 /* ---------- combinado.js ---------- */
 
@@ -1634,9 +1645,8 @@ if (typeof window !== 'undefined') {
  *
  * Algumas palavras vêm com "\r" no fim (quirk do JSON) — normalizar sempre.
  *
- * PREENCHER: as palavras são <button class="cell">; basta clicar nas 4 do grupo
- * e em "Confirmar". Validado: o slot "Grupo 1" virou "G1" e o jogo avançou para
- * o "Grupo 2".
+ * PREENCHER: as palavras são <button class="cell">; selecionar os quatro grupos
+ * antes de clicar uma vez em "Confirmar". A conclusão exige a mensagem de vitória do jogo.
  */
 
 (function () {
@@ -1650,16 +1660,11 @@ if (typeof window !== 'undefined') {
   C.celulas = () => [...document.querySelectorAll('button.cell')];
   C.pronto = () => C.celulas().length >= 16;
 
-  /** Slots dos grupos: "Grupo N" (a resolver) ou "GN" (resolvido). */
-  C.slots = function () {
-    return [...document.querySelectorAll('button')]
-      .map(b => (b.textContent || '').trim())
-      .filter(t => /^(grupo\s*\d|g\d)$/i.test(t));
-  };
-
-  C.resolvidos = function () {
-    return C.slots().filter(t => /^g\d$/i.test(t)).length;
-  };
+  // Os botões G2…G4 já existem na largada. Só os cartões são respostas.
+  C.cartoes = () => [...document.querySelectorAll('div.group.group--responsive')];
+  C.resolvidos = () => C.cartoes().length;
+  const perdeu = () => /Errou!|todas as tentativas foram usadas/i.test(document.body.innerText);
+  const venceuJogo = () => !perdeu() && C.resolvidos() === 4 && /parabéns|acertou todos|completou|zerou|acertou!/i.test(document.body.innerText);
 
   C.detect = function () {
     if (!C.isPage() || !C.pronto()) return null;
@@ -1705,10 +1710,11 @@ if (typeof window !== 'undefined') {
 
   /**
    * Resolve o Combinado: clica as 4 palavras de cada grupo e confirma.
-   * opts.grupo → resolve só um grupo (0..3).
+   * O G1 não aceita a confirmação de um único grupo.
    */
   C.solve = async function (opts) {
     opts = opts || {};
+    if (opts.grupo != null) return {ok:false, erro:'O G1 exige os quatro grupos. Use Dica para ver apenas uma parte.'};
     await window.gcFecharBloqueios(4);
     if (!C.pronto()) await window.gcGarantirJogo(SLUG, C.pronto, { timeoutMs: 9000 });
     if (!C.pronto()) return { ok: false, erro: 'tabuleiro do Combinado não apareceu' };
@@ -1719,64 +1725,49 @@ if (typeof window !== 'undefined') {
 
     const grupos = C.grupos(puz);
     const feitos = new Set();
-    const detalhes = [];
-    const alvos = (opts.grupo != null) ? [Number(opts.grupo)] : [0, 1, 2, 3];
-
-    await painelGrupos(puz, feitos, 'começando…');
-
-    for (const gi of alvos) {
-      window.__g1Run?.progress?.(detalhes.length, alvos.length, 'grupos');
-      const g = grupos[gi];
-      if (!g) continue;
-      window.gcPainelStatus('grupo ' + (gi + 1) + ': ' + g.nome);
-
-      // limpa seleção anterior, se houver
-      const limpar = [...document.querySelectorAll('button')].find(b => /^\s*limpar\s*$/i.test((b.textContent || '').trim()));
-      await window.__g1Run?.checkpoint();
-      if (limpar) { limpar.click(); await window.gcSleep(260); }
-
-      const clicadas = [];
+    await window.__g1Run?.checkpoint();
+    const selecionadas = () => C.celulas().filter(el => el.classList.contains('cell--selected')).length;
+    const falha = erro => ({ok:false, game:'combinado', erro, gruposResolvidos:C.resolvidos()});
+    if (selecionadas() || C.resolvidos()) return falha('Há uma seleção em andamento. Limpe a seleção antes de resolver.');
+    const palavras = grupos.flatMap(g => g.palavras);
+    if (grupos.length !== 4 || palavras.length !== 16 || new Set(palavras.map(window.gcNorm)).size !== 16 ||
+        !palavras.every(p => C.celulas().some(c => window.gcNorm(c.textContent) === window.gcNorm(p)))) {
+      return falha('O tabuleiro não confere com as palavras do dia.');
+    }
+    const tutorial = document.querySelector('button.button-tutorial');
+    if (tutorial && tutorial.innerText.trim() === 'Jogar') {
+      tutorial.click();
+      await window.gcSleep(500);
+    }
+    // O G1 separa os grupos pela ordem de seleção. Só existe uma submissão.
+    let n = 0;
+    for (const g of grupos) {
+      await painelGrupos(puz, feitos, 'Selecionando: ' + g.nome);
       for (const p of g.palavras) {
         await window.__g1Run?.checkpoint();
         const cel = await acharCelula(p);
-        if (!cel) continue;
-        window.gcCliqueReal(cel);
-        clicadas.push(p);
+        if (!cel || cel.disabled || selecionadas() !== n) return falha('A seleção mudou durante a partida.');
+        cel.click();
+        n++;
+        window.__g1Run?.progress?.(n, 16, 'palavras');
         await window.gcDelay(opts, 140, 330);
+        await window.gcSleep(n % 4 === 0 ? 500 : 100);
       }
-      if (clicadas.length < 4) {
-        detalhes.push({ grupo: g.nome, erro: 'só achei ' + clicadas.length + '/4 na tela' });
-        continue;
-      }
-
-      await window.gcDelay(opts, 220, 420);
-      await window.__g1Run?.checkpoint();
-      const conf = [...document.querySelectorAll('button')].find(b => /^\s*confirmar\s*$/i.test((b.textContent || '').trim()));
-      if (!conf) { detalhes.push({ grupo: g.nome, erro: 'sem botão Confirmar' }); continue; }
-      window.gcCliqueReal(conf);
-
-      // confirma pelo slot: "Grupo N" → "GN"
-      let ok = false;
-      for (let t = 0; t < 12; t++) {
-        await window.gcSleep(320);
-        if (C.resolvidos() > feitos.size) { ok = true; break; }
-      }
-      if (ok) feitos.add(gi);
-      detalhes.push({ grupo: g.nome, palavras: g.palavras, ok: ok });
-      await painelGrupos(puz, feitos, ok ? 'grupo "' + g.nome + '" aceito' : 'grupo "' + g.nome + '" não confirmou');
-      await window.gcDelay(opts, 320, 620);
     }
-
-    const tela = document.body.innerText.replace(/\s+/g, ' ');
-    const venceu = /parabéns|acertou todos|completou|zerou/i.test(tela);
-    await painelGrupos(puz, feitos,
-      'Grupos: ' + C.resolvidos() + '/4' + (venceu ? ' · jogo concluído!' : ''));
-
-    return {
-      ok: feitos.size > 0, game: 'combinado',
-      gruposResolvidos: C.resolvidos(), tentados: alvos.length,
-      detalhes: detalhes, venceu: venceu
-    };
+    await window.__g1Run?.checkpoint();
+    const conf = [...document.querySelectorAll('button')].find(b => /^confirmar$/i.test(b.textContent.trim()));
+    if (selecionadas() !== 16 || !conf || conf.disabled) return falha('Seleção incompleta. Nada foi confirmado.');
+    conf.click();
+    // Os cartões aparecem em sequência e também são revelados em caso de derrota.
+    for (let t = 0; t < 80; t++) {
+      await window.__g1Run?.checkpoint();
+      if (perdeu() || venceuJogo()) break;
+      await window.gcSleep(250);
+    }
+    const venceu = venceuJogo();
+    if (venceu) grupos.forEach((_,i) => feitos.add(i));
+    await painelGrupos(puz, feitos, venceu ? 'Jogo concluído!' : 'Vitória não confirmada. Confira a tela.');
+    return {ok:venceu, game:'combinado', gruposResolvidos:feitos.size, tentados:4, venceu};
   };
 
   window.__g1Combinado = C;
@@ -1785,7 +1776,6 @@ if (typeof window !== 'undefined') {
   window.combinadoSolve = C.solve;
   window.combinadoPuzzle = C.loadPuzzle;
 })();
-
 
 /* ---------- labirinto.js ---------- */
 
@@ -1976,7 +1966,7 @@ if (typeof window !== 'undefined') {
     await L.painel(progresso ? 'traço aplicado — confira a tela' : 'o jogo não aceitou o traço sintético');
 
     return {
-      ok: progresso, game: 'labirinto', word: p.word, clue: p.clue,
+      ok: completo, game: 'labirinto', word: p.word, clue: p.clue,
       display: depois, completo: completo,
       precisaCdp: !progresso,        // ← o popup decide usar chrome.debugger
       plano: p
@@ -1990,7 +1980,6 @@ if (typeof window !== 'undefined') {
   window.labirintoPlano = L.plano;
   window.labirintoPainel = L.painel;
 })();
-
 
 /* ---------- revelar.js ---------- */
 
@@ -2548,7 +2537,7 @@ if (typeof window !== 'undefined') {
 
   function diagnosePage() {
     const d = {
-      url: location.href,
+      url: location.origin,
       site: 'unknown',
       cells: 0,
       startButtons: 0,
@@ -2652,7 +2641,8 @@ if (typeof window !== 'undefined') {
         click: cell.querySelector('.cell-btn') || cell.querySelector('BUTTON') || cell
       });
     }
-    if (out.length !== 81) return null;
+    // A tela “Como jogar” monta uma grade vazia antes das pistas.
+    if (out.length !== 81 || !out.some(cell => cell.given)) return null;
     return { strategy: 'g1', cells: out };
   }
 
@@ -2835,6 +2825,9 @@ if (typeof window !== 'undefined') {
 
   /** Aguarda o tabuleiro existir (o board pode demorar a renderizar). */
   async function detectGridWithRetry(timeoutMs = 8000) {
+    if (location.pathname.startsWith('/jogos/sudoku') && document.querySelectorAll('div.cell').length === 81 && !detectG1()) {
+      document.querySelector('button.drawer-close-icon')?.click();
+    }
     // Palavras cruzadas: antes de tudo, garante que o jogo está ABERTO
     // (dispensa o modal de login e clica em "Iniciar" — sem isso `g.cell` = 0)
     if (typeof cwEnsureGame === 'function' && typeof cwIsPage === 'function' && cwIsPage()) {
@@ -3134,6 +3127,9 @@ if (typeof window !== 'undefined') {
                celulas: gd.celulas, palavras: (gd.palavras || null), filled: 0, empty: 0, diag };
     }
 
+    if (gd.strategy === 'crossword') {
+      return {found:true, strategy:gd.strategy, filled:gd.preenchidas, empty:gd.vazias, diag};
+    }
     const { filled, empty } = extractGrid(gd);
     return { found: true, strategy: gd.strategy, filled, empty, diag };
   }
@@ -3210,7 +3206,8 @@ if (typeof window !== 'undefined') {
       const fn = mods[gd.strategy];
       if (!fn) return { success: false, strategy: gd.strategy, reason: 'modulo-ausente' };
       const r = await fn(o);
-      return Object.assign({ success: !!r.ok, strategy: gd.strategy, game: gd.strategy }, r);
+      return Object.assign({ success: !!r.ok, strategy: gd.strategy, game: gd.strategy },
+        !r.ok && !r.erro ? { reason: 'O jogo não confirmou a conclusão' } : {}, r);
     } catch (e) {
       return { success: false, strategy: gd.strategy, reason: String(e && e.message || e) };
     }
@@ -3423,8 +3420,21 @@ if (typeof window !== 'undefined') {
     }
   }
 
+  function confirmGrid(gd, solution, count, total) {
+    let filled = count;
+    if (gd.strategy === 'g1') {
+      const current = detectG1();
+      const accepted = new Set(current?.cells.filter(cell =>
+        cell.value === solution[cell.row - 1][cell.col - 1]
+      ).map(cell => `${cell.row}:${cell.col}`));
+      filled = gd.cells.filter(c => !c.value && accepted.has(`${c.row}:${c.col}`)).length;
+      if (accepted.size !== 81) return {success:false, strategy:gd.strategy, filled, totalEmpty:total, reason:'Grade não confirmada pelo jogo'};
+    }
+    return {success:filled === total, filled, strategy:gd.strategy, totalEmpty:total};
+  }
+
   async function fillGame(solution, opts) {
-    const gd = detected || await detectGridWithRetry(4000);
+    const gd = await detectGridWithRetry(4000);
     if (!gd) return { success: false, reason: 'no-grid', diag: diagnosePage() };
     detected = gd;
 
@@ -3450,7 +3460,7 @@ if (typeof window !== 'undefined') {
     }
     await ensureNotPaused();
     const done = await fillCells(gd, solution, opts || {});
-    return { success: true, filled: done.length, strategy: gd.strategy };
+    return confirmGrid(gd, solution, done.length, extractGrid(gd).empty);
   }
 
   async function autoGame(opts) {
@@ -3481,10 +3491,7 @@ if (typeof window !== 'undefined') {
     if (!solution) return { success: false, reason: 'unsolvable', grid, filled, empty };
 
     const done = await fillCells(gd, solution, opts || {});
-    return {
-      success: true, filled: done.length, strategy: gd.strategy,
-      fromSite: !!gd.knownSolution, totalEmpty: empty
-    };
+    return { ...confirmGrid(gd, solution, done.length, empty), fromSite: !!gd.knownSolution };
   }
 
   const onMessage = (msg, sender, sendResponse) => {
@@ -3552,9 +3559,8 @@ if (typeof window !== 'undefined') {
     };
   }
 
-  log('content script carregado em', location.href);
-})();
 
+})();
 
 /* ---------- userscript/ui.js (exclusivo do userscript) ---------- */
 

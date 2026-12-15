@@ -8,18 +8,22 @@ Não depende de nenhum serviço local, chave de API ou modelo de linguagem: os
 gabaritos vêm dos **JSONs estáticos que o próprio site já envia ao navegador**, ou
 da base de palavras embutida no bundle do jogo. Tudo roda no cliente.
 
+![Órbita, Atalho e tema claro no Chromium](assets/v4.4/menus.png)
+
+[Validação e limitações da versão 4.4.1](docs/VALIDACAO-4.4.1.md)
+
 ## Jogos suportados
 
 | Jogo | Como resolve | Status |
 |---|---|---|
 | 🔢 **Sudoku (G1)** | lê a grade `DIV.cell` e resolve por backtracking | ✅ validado |
 | 🐴 **Dito** (Wordle) | palavra do dia lida da base embutida no bundle do site | ✅ validado |
-| 🔤 **Soletra** (Spelling Bee) | digita as palavras do `soletra.json` | ✅ validado (12 palavras/rodada) |
+| 🔤 **Soletra** (Spelling Bee) | digita as palavras do `soletra.json` | ✅ validado (21/21 na rodada de teste) |
 | 🧩 **Combinado** (Connections) | agrupa pelas `groups` + `words` do `combinado.json` | ✅ validado |
-| 🌀 **Labirinto** | traça o `solution_path` do `labirinto.json` com arrasto real | ✅ validado |
+| 🌀 **Labirinto** | traça o `solution_path` e confere a palavra no painel do jogo | ✅ validado |
 | 🔎 **Caça-Palavras** | destaca ou seleciona as palavras e verifica a confirmação do jogo | ✅ validado |
-| ⬜ **Palavras Cruzadas** (mini e grande) | preenche pelo `cruzada_mini.json` / `cruzada.json` | ✅ validado (74/74 células) |
-| 🌐 **Sudoku.com** | lê `localStorage['main_game']` e preenche o canvas | ✅ validado (43 células, 0 erros) |
+| ⬜ **Palavras Cruzadas** (mini e grande) | preenche pelo `cruzada_mini.json` / `cruzada.json` | ✅ validado (23/23 e 78/78 na rodada de teste) |
+| 🌐 **Sudoku.com** | lê `localStorage['main_game']` e preenche o canvas | ✅ validado (43 entradas; veja condições de teste) |
 | 📋 **Grade HTML 9×9** / **Formulário 9×9** | fallbacks genéricos | nunca exercitados em site real |
 
 ## Instalação
@@ -58,9 +62,7 @@ cada jogo. Nos gerenciadores que suportam, também entram atalhos no menu nativo
 | Sudoku.com (canvas) | ✅ | ❌ indisponível |
 | Preferências | `chrome.storage` | `GM_setValue` (fallback `localStorage`) |
 
-O motivo das duas lacunas é o mesmo: o Sudoku.com e o arrasto do Labirinto exigem
-**input real** (`Input.dispatchMouseEvent`), que só existe via `chrome.debugger` —
-API de extensão, indisponível em userscript.
+O userscript não tem acesso a `chrome.debugger`. Por isso, não atende ao Sudoku.com e no Labirinto orienta o trajeto manual.
 
 > O arquivo `.user.js` é **gerado** a partir dos mesmos módulos da extensão, então
 > não há duas bases de código para manter. Depois de mexer em `extension/*.js`,
@@ -199,7 +201,7 @@ O ritmo (só faz diferença no modo **Resolver**) é aplicado em todos os jogos:
 
 - **Dito** — digita letra a letra com pausa variável e confirma com ENTER;
 - **Soletra** — digita cada palavra tecla a tecla, com pausa maior a cada 4;
-- **Combinado** — clica as 4 palavras com pausa entre elas e confirma o grupo;
+- **Combinado** — seleciona as 16 palavras em blocos de quatro e confirma uma única vez;
 - **Labirinto** — arrasta o mouse casa por casa, com movimento interpolado;
 - **Caça-Palavras** — seleciona uma palavra por vez e pula as já confirmadas;
 - **Sudoku / Cruzadas** — pausa de 220–540 ms por célula e pausa maior a cada ~12.
@@ -223,7 +225,7 @@ npm run build:store
 ```
 
 O resultado é `dist/g1-games-helper-store.zip`. O build remove Sudoku.com,
-`chrome.debugger`, o service worker e `<all_urls>`, mas mantém os seis jogos do
+`chrome.debugger`, o service worker e `<all_urls>`, mas mantém os jogos do
 G1. Ele falha se esses itens ou marcadores de transformação aparecerem no
 artefato. Não edite `dist/` manualmente.
 
@@ -235,12 +237,13 @@ Detalhes e checklist estão em [`docs/LOJA.md`](docs/LOJA.md).
 
 ## Quando é preciso `chrome.debugger`
 
-Dois jogos são `<canvas>` e **ignoram eventos sintéticos** (testado com
-`PointerEvent`, `MouseEvent`, `mousemove` prévio, `isTrusted` forjado e
-`dispatchEvent` em todos os alvos):
+A extensão completa pode usar essa permissão em dois jogos:
 
-- **Sudoku.com** — cliques por coordenada + teclado numérico;
-- **Labirinto** — arrasto contínuo pelo caminho.
+- **Sudoku.com** — cliques por coordenada e teclado numérico. Se a grade ainda
+  não foi detectada, ligue e desligue o lápis antes de clicar em Atualizar.
+  O site pode só criar `main_game` depois da primeira interação. Deixe o lápis desligado.
+- **Labirinto** — arrasto real como alternativa quando o jogo não aceita o sintético.
+  O envio de eventos por si só não comprova vitória.
 
 Nesses casos o plano é enviado ao service worker, que usa a API `debugger`
 (mesmo caminho do DevTools, `Input.dispatchMouseEvent`). É por isso que o manifest
@@ -278,6 +281,11 @@ docs/REFERENCIA.md      # descobertas, evidências, pitfalls e histórico
 
 ## Testes
 
+Para testar o Firefox, gere o pacote com `npm run build:firefox` e execute
+`python test/firefox_smoke.py` com Playwright e Firefox instalados.
+`python test/live_g1.py sudoku dito` **envia jogadas reais** em perfil descartável.
+Passe somente os jogos que quer exercitar; o teste não usa sua conta.
+
 ```bash
 npm test                   # solver e controles (offline, sem browser)
 npm run test:controls      # fixtures locais: requer Python, Playwright e Chromium
@@ -305,8 +313,7 @@ G1 em ~0,1 s.
 
 ## Privacidade e uso
 
-- A extensão **não envia nada para fora**: não há telemetria, analytics, servidor
-  próprio ou chave de API. As únicas requisições são para o próprio site do jogo,
+- Não há telemetria própria nem chave de API. O site recebe as jogadas normalmente. As únicas requisições são para o próprio site do jogo,
   na origem dele.
 - Ela **não automatiza login nem lê credenciais**. Se o site exigir sessão, faça
   login você mesmo — a extensão usa a sessão que já existe no navegador.

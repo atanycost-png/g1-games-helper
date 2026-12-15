@@ -7,7 +7,7 @@ function worker(control) {
   const log = [];
   let handle;
   const chrome = {
-    runtime: { onMessage: { addListener(fn) { handle = fn; } } },
+    runtime: { id:'test', getURL:path=>'chrome-extension://test/'+path, onMessage: { addListener(fn) { handle = fn; } } },
     tabs: { async sendMessage(tab, msg) {
       log.push(msg.action);
       if (msg.action === 'run-start') return {ok:true, id:'token'};
@@ -26,8 +26,13 @@ function worker(control) {
   };
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../extension/background.js`, 'utf8'),
     {chrome, setTimeout: fn => queueMicrotask(fn)});
-  return {log, run: (type,plan) => new Promise(resolve => handle({type,plan,tabId:7,opts:{human:false}}, {}, resolve))};
+  return {log, run: (type,plan,sender={id:'test',url:'chrome-extension://test/popup.html'}) => new Promise(resolve => handle({type,plan,tabId:7,opts:{human:false}}, sender, resolve))};
 }
+test('CDP: rejeita mensagens que não vieram do popup', async () => {
+  const w = worker();
+  assert.equal((await w.run('cdpFill', {}, {id:'test',url:'https://example.org/'})).success,false);
+  assert.deepEqual(w.log,[]);
+});
 const plan = {pontos:[{x:1,y:2},{x:3,y:4},{x:5,y:6}]};
 test('Labirinto: cancela e solta na última posição', async () => {
   const w = worker(log => ({ok:!log.includes('mouseMoved:3'),cancelled:true}));

@@ -44,11 +44,15 @@
     const urls = [...performance.getEntriesByType('resource')].map(r => r.name)
       .filter(u => new RegExp('/jogos/_astro/.*\\.js').test(u))
       .filter(u => !/ads|doubleclick|google|prebid|taboola|criteo|permutive|chartbeat|liadm|rubicon|amazon/i.test(u));
-    const ordem = cache ? [cache, ...urls.filter(u => u !== cache)] : urls;
+    // Prioriza a base do jogo e reutiliza os módulos versionados já carregados.
+    const indices = urls.filter(u => u.includes('/_astro/index.'));
+    const ordem = new Set([cache, ...indices, ...urls].filter(Boolean));
 
     for (const u of ordem) {
       try {
-        const t = await (await fetch(u, { cache: 'no-store' })).text();
+        const url = new URL(u);
+        if (url.origin !== location.origin || !/^\/jogos\/_astro\/.*\.js$/.test(url.pathname)) continue;
+        const t = await (await fetch(u, { cache: 'force-cache', mode: 'same-origin' })).text();
         const m = t.match(/JSON\.parse\('(\[\{"id":\d+,"date":\d+,"value":"[^"]+"\}[\s\S]*?\])'\)/);
         if (!m) continue;
         const lista = JSON.parse(m[1].replace(/\\'/g, "'"));
@@ -60,7 +64,8 @@
     return null;
   }
 
-  const chaveDia = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  const calendario = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const chaveDia = d => calendario.format(d);
 
   /** { palavra, data, total } da entrada de hoje. */
   D.palavraDeHoje = async function () {
@@ -88,7 +93,7 @@
       cls: [...r.children].map(c => String(c.className).replace(/svelte-\S+/g, '').trim())
     }));
     const usadas = linhas.filter(l => l.texto).length;
-    const vencedora = linhas.find(l => l.cls.length && l.cls.every(c => /correct/.test(c)));
+    const vencedora = linhas.find(l => l.cls.length && l.cls.every(c => /\bcorrect\b/.test(c)));
     const mesmaPalavra = !palavraDoDia || !vencedora ||
       window.gcNorm(vencedora.texto) === window.gcNorm(palavraDoDia);
     const tela = document.body.innerText.replace(/\s+/g, ' ');
@@ -164,7 +169,7 @@
     let typed = 0;
     window.__g1Run?.progress?.(0, r.palavra.length, 'letras');
     for (const c of r.palavra) {
-      await teclar(c, true, opts);
+      await teclar(c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''), true, opts);
       window.__g1Run?.progress?.(++typed, r.palavra.length, 'letras');
     }
 
@@ -193,7 +198,7 @@
       ] }
     ], fim.acertou ? 'Parabéns! O próximo desafio sai à meia-noite.' : 'Se não fechou, clique em Detectar de novo.');
 
-    return { ok: true, palavra: r.palavra, acertou: fim.acertou, tentativas: fim.tentativasUsadas };
+    return { ok: fim.acertou, palavra: r.palavra, acertou: fim.acertou, tentativas: fim.tentativasUsadas };
   };
 
   D.panelData = async function () {

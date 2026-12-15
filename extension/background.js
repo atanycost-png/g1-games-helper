@@ -281,6 +281,10 @@ async function runDrag(tabId, plan, opts, checkpoint) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || (msg.type !== 'cdpFill' && msg.type !== 'cdpDrag')) return false;
+  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) {
+    sendResponse({success:false, error:'Origem não autorizada'});
+    return false;
+  }
 
   (async () => {
     const tabId = msg.tabId;

@@ -601,11 +601,10 @@ Gabarito: `https://g1.globo.com/jogos/static/combinado.json`
 (as palavras não foram clicadas e parece que o seletor está errado). Filtrar por
 `cell--selected`/`cell--chosen`, ou simplesmente por `button.cell`.
 
-**Preencher:** clicar as 4 palavras do grupo e em "Confirmar". O slot do grupo muda
-de `Grupo N` para `GN` — é assim que a extensão confirma o acerto.
-
-**Validação:** grupo "Objetivo" (`meta`, `propósito`, `alvo`, `intenção`) → o slot
-virou **G1** e o jogo avançou para o "Grupo 2".
+**Preencher:** selecionar os quatro grupos em sequência. Só confirmar depois de 16 seleções, quando o botão estiver habilitado. Os botões G2/G3/G4 já
+aparecem na partida nova. Contar os cartões `div.group.group--responsive`
+e esperar a reorganização. Ao perder, o jogo também pode revelar todas as
+respostas: a confirmação final depende da mensagem de vitória, não da contagem.
 
 ---
 

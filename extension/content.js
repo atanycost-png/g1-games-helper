@@ -33,7 +33,7 @@
 
   function diagnosePage() {
     const d = {
-      url: location.href,
+      url: location.origin,
       site: 'unknown',
       cells: 0,
       startButtons: 0,
@@ -137,7 +137,8 @@
         click: cell.querySelector('.cell-btn') || cell.querySelector('BUTTON') || cell
       });
     }
-    if (out.length !== 81) return null;
+    // A tela “Como jogar” monta uma grade vazia antes das pistas.
+    if (out.length !== 81 || !out.some(cell => cell.given)) return null;
     return { strategy: 'g1', cells: out };
   }
 
@@ -320,6 +321,9 @@
 
   /** Aguarda o tabuleiro existir (o board pode demorar a renderizar). */
   async function detectGridWithRetry(timeoutMs = 8000) {
+    if (location.pathname.startsWith('/jogos/sudoku') && document.querySelectorAll('div.cell').length === 81 && !detectG1()) {
+      document.querySelector('button.drawer-close-icon')?.click();
+    }
     // Palavras cruzadas: antes de tudo, garante que o jogo está ABERTO
     // (dispensa o modal de login e clica em "Iniciar" — sem isso `g.cell` = 0)
     if (typeof cwEnsureGame === 'function' && typeof cwIsPage === 'function' && cwIsPage()) {
@@ -619,6 +623,9 @@
                celulas: gd.celulas, palavras: (gd.palavras || null), filled: 0, empty: 0, diag };
     }
 
+    if (gd.strategy === 'crossword') {
+      return {found:true, strategy:gd.strategy, filled:gd.preenchidas, empty:gd.vazias, diag};
+    }
     const { filled, empty } = extractGrid(gd);
     return { found: true, strategy: gd.strategy, filled, empty, diag };
   }
@@ -695,7 +702,8 @@
       const fn = mods[gd.strategy];
       if (!fn) return { success: false, strategy: gd.strategy, reason: 'modulo-ausente' };
       const r = await fn(o);
-      return Object.assign({ success: !!r.ok, strategy: gd.strategy, game: gd.strategy }, r);
+      return Object.assign({ success: !!r.ok, strategy: gd.strategy, game: gd.strategy },
+        !r.ok && !r.erro ? { reason: 'O jogo não confirmou a conclusão' } : {}, r);
     } catch (e) {
       return { success: false, strategy: gd.strategy, reason: String(e && e.message || e) };
     }
@@ -908,8 +916,21 @@
     }
   }
 
+  function confirmGrid(gd, solution, count, total) {
+    let filled = count;
+    if (gd.strategy === 'g1') {
+      const current = detectG1();
+      const accepted = new Set(current?.cells.filter(cell =>
+        cell.value === solution[cell.row - 1][cell.col - 1]
+      ).map(cell => `${cell.row}:${cell.col}`));
+      filled = gd.cells.filter(c => !c.value && accepted.has(`${c.row}:${c.col}`)).length;
+      if (accepted.size !== 81) return {success:false, strategy:gd.strategy, filled, totalEmpty:total, reason:'Grade não confirmada pelo jogo'};
+    }
+    return {success:filled === total, filled, strategy:gd.strategy, totalEmpty:total};
+  }
+
   async function fillGame(solution, opts) {
-    const gd = detected || await detectGridWithRetry(4000);
+    const gd = await detectGridWithRetry(4000);
     if (!gd) return { success: false, reason: 'no-grid', diag: diagnosePage() };
     detected = gd;
 
@@ -935,7 +956,7 @@
     }
     await ensureNotPaused();
     const done = await fillCells(gd, solution, opts || {});
-    return { success: true, filled: done.length, strategy: gd.strategy };
+    return confirmGrid(gd, solution, done.length, extractGrid(gd).empty);
   }
 
   async function autoGame(opts) {
@@ -966,10 +987,7 @@
     if (!solution) return { success: false, reason: 'unsolvable', grid, filled, empty };
 
     const done = await fillCells(gd, solution, opts || {});
-    return {
-      success: true, filled: done.length, strategy: gd.strategy,
-      fromSite: !!gd.knownSolution, totalEmpty: empty
-    };
+    return { ...confirmGrid(gd, solution, done.length, empty), fromSite: !!gd.knownSolution };
   }
 
   const onMessage = (msg, sender, sendResponse) => {
@@ -1037,5 +1055,5 @@
     };
   }
 
-  log('content script carregado em', location.href);
+
 })();

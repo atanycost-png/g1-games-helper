@@ -212,7 +212,7 @@ async function cwFill(answer, opts) {
     if (human && contadorPalavra % 4 === 0) await sleepMs(Math.round((450 + Math.random() * 700) / speed));
   }
 
-  return { success: true, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
+  return { success: erros.length === 0, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
 }
 
 /** Extrai o quadro no formato 9x9/矩形 usado pelo popup (para o mini-preview). */
