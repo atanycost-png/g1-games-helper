@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         G1 Games Helper
 // @namespace    https://github.com/atanycost-png/g1-games-helper
-// @version      4.3.0
+// @version      4.4.0
 // @description  Mostra ou resolve Sudoku, Dito, Soletra, Combinado, Caça-Palavras e Cruzadas do G1; no Labirinto mostra o caminho.
 // @author       atanycost-png
 // @license      MIT
@@ -943,7 +943,7 @@ if (typeof window !== 'undefined') {
         parent.append(item);
         return item;
       };
-      add(root, 'b', game.nome, 'font:600 17px system-ui;color:#f4f7fa');
+      add(root, 'b', game.nome, 'font:600 17px system-ui;color:var(--ink)');
       if (!events.length) {
         add(root,'p','Suas dicas e resoluções aparecerão aqui.','margin:12px 0');
         return;
@@ -953,9 +953,9 @@ if (typeof window !== 'undefined') {
       const avg = done.length ? seconds(done.reduce((n,e)=>n+e.ms,0)/done.length) : '—';
       const grid = add(root,'div','','display:flex;gap:6px;margin:14px 0');
       for (const [label,value] of [['Concluídas',done.length],['Dicas',events.filter(e=>e.kind==='hint').length],['Média',avg]]) {
-        const box = add(grid,'div','','flex:1;background:#232f3e;padding:10px 6px;border-radius:10px;text-align:center');
-        add(box,'b',value,'display:block;color:#65e1c1;font:600 20px system-ui');
-        add(box,'span',label,'font:12px system-ui;color:#c8d2df');
+        const box = add(grid,'div','','flex:1;background:var(--surface);padding:10px 6px;border-radius:10px;text-align:center');
+        add(box,'b',value,'display:block;color:var(--accent);font:600 20px system-ui');
+        add(box,'span',label,'font:12px system-ui;color:var(--muted)');
       }
       // Datas locais: uma mudança de horário pode deixar o dia com 23 ou 25 horas.
       const today = new Date();
@@ -966,10 +966,10 @@ if (typeof window !== 'undefined') {
       });
       const peak = Math.max(1,...days.map(d=>d.count));
       const caption = add(root,'div','','display:flex;align-items:center;justify-content:space-between;gap:6px');
-      add(caption,'b','Últimos 7 dias','font:600 13px system-ui;color:#f4f7fa');
-      const reset = add(caption,'button','Todos os registros','padding:4px 0;background:none;border:0;color:#65e1c1;cursor:pointer;font:12px system-ui');
+      add(caption,'b','Últimos 7 dias','font:600 13px system-ui;color:var(--ink)');
+      const reset = add(caption,'button','Todos os registros','padding:4px 0;background:none;border:0;color:var(--accent);cursor:pointer;font:12px system-ui');
       const chart = add(root,'div','','display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:8px 0');
-      const summary = add(root,'div','','font:12px system-ui;color:#c8d2df;margin-bottom:5px');
+      const summary = add(root,'div','','font:12px system-ui;color:var(--muted);margin-bottom:5px');
       const labels = {hint:'Dica',cancel:'Cancelada',done:'Concluída',partial:'Parcial',error:'Falha'};
       const list = add(root,'div','','max-height:160px;overflow:auto');
       const date = new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -978,31 +978,31 @@ if (typeof window !== 'undefined') {
         for (const [i,btn] of Array.from(chart.children).entries()) {
           const active = days[i] === day;
           btn.setAttribute('aria-pressed',String(active));
-          btn.style.background = active ? '#355663' : '#232f3e';
+          btn.style.background = active ? 'var(--raised)' : 'var(--surface)';
         }
         summary.textContent = day ? day.date.toLocaleDateString('pt-BR') + ' · ' + day.rows.length + ' registros'
           : 'Concluídas por dia · selecione uma data para filtrar';
         for (const event of day ? day.rows : events) {
-          const row = add(list,'div','','display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #354050;font:13px system-ui;color:#c8d2df');
+          const row = add(list,'div','','display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font:13px system-ui;color:var(--muted)');
           row.dataset.event = event.kind;
           add(row,'span',date.format(event.at));
           add(row,'span',labels[event.kind]+(event.ms ? ' · '+seconds(event.ms) : ''));
         }
       }
       for (const day of days) {
-        const btn = add(chart,'button','','padding:5px 0;min-width:0;border:none;border-radius:6px;cursor:pointer;color:#f4f7fa;font:12px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:end');
+        const btn = add(chart,'button','','padding:5px 0;min-width:0;border:none;border-radius:6px;cursor:pointer;color:var(--ink);font:12px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:end');
         btn.dataset.day = day.date.toLocaleDateString('pt-BR');
         btn.dataset.done = day.count;
         btn.setAttribute('aria-label',`${btn.dataset.day}: ${day.count} concluídas`);
         add(btn,'b',day.count);
-        const bar = add(btn,'span','','width:50%;background:#65e1c1;border-radius:3px;margin:4px 0');
+        const bar = add(btn,'span','','width:50%;background:var(--accent);border-radius:3px;margin:4px 0');
         bar.style.height = Math.round(34*day.count/peak)+'px';
         add(btn,'span',day.date.getDate());
         btn.onclick = () => filter(day);
       }
       reset.onclick = () => filter(null);
       filter(null);
-      const clear = add(root,'button','Limpar histórico deste jogo','border:none;background:none;color:#ffb3be;font:13px system-ui;cursor:pointer;padding:12px 0 0');
+      const clear = add(root,'button','Limpar histórico deste jogo','border:none;background:none;color:var(--danger);font:13px system-ui;cursor:pointer;padding:12px 0 0');
       clear.onclick = async () => {
         if (!confirm('Excluir os registros locais de '+game.nome+'?')) return;
         try { await window.g1History.clear(game.id); await window.g1ShowHistory(root,game); }
@@ -1205,7 +1205,6 @@ if (typeof window !== 'undefined') {
   window.gcCliqueReal = GC.cliqueReal;
   window.gcCores = CORES_JOGO;
 })();
-
 
 /* ---------- dito.js ---------- */
 
@@ -3559,6 +3558,121 @@ if (typeof window !== 'undefined') {
 
 /* ---------- userscript/ui.js (exclusivo do userscript) ---------- */
 
+// Órbita e Atalho compartilham a mesma marcação e os mesmos comandos.
+(() => {
+  const paths = {
+    gear:'M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    play:'M6 3l14 9-14 9Z', history:'M4 20v-6m7 6V4m7 16V9',
+    games:'M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 3h7v7h-7z',
+    hint:'M9 18h6m-5 3h4M8 15c0-3-3-3-3-7a7 7 0 0 1 14 0c0 4-3 4-3 7Z',
+    reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7', arrow:'M20 12H4m7-7-7 7 7 7',
+    g1:'M3 3h18v18H3zM9 3v18m6-18v18M3 9h18M3 15h18',
+    'sudoku.com':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-7 9 0 18 7-9 0-18',
+    dito:'M4 20 11 4h2l7 16M7 14h10',
+    soletra:'M12 2l9 5v10l-9 5-9-5V7zM12 7l4 3v4l-4 3-4-3v-4z',
+    combinado:'M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7zM10 7h4m-4 10h4',
+    labirinto:'M3 8V3h18v18H3v-9h6v4h7V8H8m0 0 2-2M8 8l2 2',
+    crossword:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6zM9 9h6v6H9z',
+    wordsearch:'M16 16l6 6M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M7 13l3-6 3 6m-5-2h4'
+  };
+  function icon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns,'svg');
+    const path = document.createElementNS(ns,'path');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    svg.classList.add('symbol');
+    path.setAttribute('d',paths[name] || paths.games);
+    svg.append(path);
+    return svg;
+  }
+  function mount(root, read, write) {
+    const find = selector => root.querySelector(selector);
+    const all = selector => root.querySelectorAll(selector);
+    for (const b of all('[data-icon]')) {
+      if (b.closest('nav')) {
+        b.title = b.textContent;
+        b.setAttribute('aria-label',b.title);
+        const label = document.createElement('span');
+        label.textContent = b.title;
+        b.replaceChildren(label);
+      }
+      b.prepend(icon(b.dataset.icon));
+    }
+    const tempo = find('.tempo');
+    const updateTempo = () => {
+      tempo.hidden = !find('[data-acao=automatico]') ||
+        (root.dataset.layout !== 'compact' && !find('[data-acao=automatico].on'));
+    };
+    const scheme = matchMedia('(prefers-color-scheme: light)');
+    const theme = find('[data-pref=theme]');
+    const layout = find('[data-pref=layout]');
+    const reduced = find('[data-pref=reduce]');
+    function paint() {
+      root.dataset.theme = theme.value === 'system' ? (scheme.matches ? 'light':'dark') : theme.value;
+      root.dataset.layout = layout.value;
+      root.dataset.reduce = String(reduced.checked);
+      updateTempo();
+    }
+    read(data => {
+      if (['light','dark','system'].includes(data?.theme)) theme.value = data.theme;
+      if (data?.layout === 'compact') layout.value = data.layout;
+      reduced.checked = !!data?.reduce;
+      paint();
+    });
+    scheme.addEventListener('change',paint);
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    function stopMotion() {
+      if (motion.matches || reduced.checked) {
+        root.getAnimations({subtree:true}).forEach(animation => animation.cancel());
+      }
+    }
+    motion.addEventListener('change', stopMotion);
+    for (const field of all('[data-pref]')) field.onchange = () => {
+      paint();
+      stopMotion();
+      write({theme:theme.value, layout:layout.value, reduce:reduced.checked});
+    };
+    const back = () => { const play = find('[data-view=play]'); play.click(); play.focus(); };
+    find('.back').onclick = back;
+    root.addEventListener('keydown',e => {
+      if (e.key === 'Escape' && find('[data-view=play]').getAttribute('aria-pressed') !== 'true') {
+        e.preventDefault(); back();
+      }
+    });
+    const sync = () => {
+      updateTempo();
+      for (const b of all('.seg button')) b.setAttribute('aria-pressed',String(b.classList.contains('on')));
+    };
+    new MutationObserver(sync).observe(root,{attributes:true,subtree:true,attributeFilter:['class']});
+    sync();
+    for (const b of all('[data-quick]')) b.onclick = () => {
+      if (b.dataset.quick === 'hint') return find('.hint').click();
+      find(b.dataset.quick === 'solve' ? '[data-acao=automatico]' : '[data-acao=assistido]').click();
+      find('.principal').click();
+    };
+    return (game, res) => {
+      for (const b of all('[data-quick]')) b.disabled = !game || (b.dataset.quick === 'show' && !game.ver);
+      find('.hint').disabled = !game;
+      const dial = find('.dial'), track = find('.track');
+      const sudoku = ['g1','sudoku.com','inputs','table'].includes(game?.id);
+      const info = res?.info;
+      let [n,total] = sudoku ? [res.filled,res.filled+res.empty] : game?.id === 'soletra' ? [info?.achadas,info?.total] : game?.id === 'combinado' ? [info?.gruposResolvidos,4] : [];
+      const valid = Number.isFinite(n) && Number.isFinite(total) && total>0 && n>=0 && n<=total;
+      const ratio = valid ? Math.round(n*100/total)+'%' : '';
+      root.style.setProperty('--ratio',ratio || '0%');
+      track.hidden = !valid;
+      dial.classList.toggle('measured',valid);
+      const inner = document.createElement('span');
+      inner.append(valid ? ratio : icon(game?.id));
+      dial.replaceChildren(inner);
+    };
+  }
+  window.g1Menu = {mount,icon};
+})();
+
+const menuTemplate = "\n    <header class=\"brandbar\">\n      <span class=\"brandmark\" aria-hidden=\"true\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"128\" height=\"128\"><rect width=\"64\" height=\"64\" rx=\"16\" fill=\"#171b30\"/><g fill=\"#83efd4\"><rect x=\"10\" y=\"10\" width=\"19\" height=\"19\" rx=\"5\"/><rect x=\"10\" y=\"35\" width=\"19\" height=\"19\" rx=\"5\"/><rect x=\"35\" y=\"35\" width=\"19\" height=\"19\" rx=\"5\"/></g><path d=\"M45 6 58 19 45 32 32 19Z\" fill=\"#bbaaff\"/></svg></span>\n      <strong>G1 Games Helper</strong>\n      <button data-view=\"settings\" aria-label=\"Configurações\" title=\"Configurações\" data-icon=\"gear\"></button>\n    <button id=\"__g1u_fechar\" aria-label=\"Fechar menu\">✕</button></header>\n    <div class=\"workspace\">\n      <nav aria-label=\"Menu\">\n        <button data-view=\"play\" data-icon=\"play\" aria-pressed=\"true\">Partida</button>\n        <button data-view=\"history\" data-icon=\"history\" aria-pressed=\"false\">Histórico</button>\n        <button data-view=\"games\" data-icon=\"games\" aria-pressed=\"false\">Jogos</button>\n      </nav>\n      <main id=\"__g1u_play\">\n        <section id=\"__g1u_hero\" class=\"hero\">\n          <div class=\"heading\">\n            <div class=\"status\"><span class=\"pt\" id=\"__g1u_ponto\"></span><span id=\"__g1u_sub\" role=\"status\">Detectando…</span></div>\n            <b id=\"__g1u_jogo\">—</b><span id=\"__g1u_badge\" hidden></span>\n            <div id=\"__g1u_info\" class=\"info\"></div>\n          </div>\n          <div class=\"dial\"></div>\n        </section>\n        <div class=\"track\" hidden><i></i></div>\n        <div class=\"quick\">\n          <button data-quick=\"solve\" data-icon=\"play\">Resolver</button>\n          <button data-quick=\"hint\" data-icon=\"hint\">Dica</button>\n          <button data-quick=\"show\" data-icon=\"games\">Mostrar</button>\n        </div>\n        <div class=\"modes\">\n          <div class=\"caption\">Modo <small id=\"__g1u_acao_nota\"></small></div>\n          <div class=\"seg\" id=\"__g1u_acoes\">\n            <button data-acao=\"assistido\">Só mostrar</button>\n            <button data-acao=\"automatico\">Resolver</button>\n          </div>\n        </div>\n        <div id=\"__g1u_ajuste-ritmo\" class=\"tempo\">\n          <div class=\"caption\">Velocidade <small id=\"__g1u_nota\"></small></div>\n          <input id=\"__g1u_speed\" aria-label=\"Velocidade personalizada\" type=\"range\" min=\"0.5\" max=\"4\" step=\"0.1\" value=\"1\">\n          <div class=\"seg rates\" id=\"__g1u_seg\">\n            <button data-modo=\"humano\">Humano</button>\n            <button data-modo=\"normal\">Normal</button>\n            <button data-modo=\"rapido\">Rápido</button>\n          </div>\n        </div>\n        <div class=\"commands\">\n          <button class=\"hint\" id=\"__g1u_hint\" data-icon=\"hint\">Pedir uma dica</button>\n          <button id=\"__g1u_acao\" class=\"principal\" disabled>—</button>\n        </div>\n        <div class=\"tools\">\n          <button id=\"__g1u_detectar\" data-icon=\"reset\">Atualizar</button>\n          <button id=\"__g1u_limpar\">Limpar marcas</button>\n        </div>\n        <div class=\"aviso\" id=\"__g1u_aviso\" hidden></div>\n        <div class=\"log\" id=\"__g1u_log\" role=\"status\"></div>\n      </main>\n      <section id=\"__g1u_history\" hidden></section>\n      <section id=\"__g1u_games\" hidden><div id=\"__g1u_chips\" class=\"chips\"></div></section>\n      <section id=\"__g1u_settings\" hidden>\n        <h2>Configurações</h2>\n        <label>Menu<select data-pref=\"layout\"><option value=\"orbit\">Órbita</option><option value=\"compact\">Atalho</option></select></label>\n        <label>Tema<select data-pref=\"theme\"><option value=\"dark\">Escuro</option><option value=\"light\">Claro</option><option value=\"system\">Sistema</option></select></label>\n        <label>Reduzir movimento<input type=\"checkbox\" data-pref=\"reduce\"></label>\n        \n        <p>O menu e o tema valem para todos os jogos. Cada jogo lembra seu modo e sua velocidade.</p>\n        <button class=\"back\" data-icon=\"arrow\">Voltar à partida</button>\n      </section>\n    </div>\n  ";
+const menuStyles = "/* Órbita · a mesma folha também é incorporada ao userscript. */\n\n#__g1u_card.orbita{--bg:#131625;--surface:#202439;--raised:#303650;--ink:#f4f6ff;--muted:#b8bed5;--line:#3d435d;--accent:#83efd4;--arc:#bbb2ff;--on:#0d1d24;--danger:#ffb3be;color-scheme:dark;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:left;letter-spacing:normal}\n#__g1u_card.orbita[data-layout=compact]{--bg:#102039;--surface:#1e3556;--raised:#2e4868;--line:#445c78;--accent:#cdf86d;--arc:#81c6ff}\n#__g1u_card.orbita[data-theme=light]{color-scheme:light;--bg:#f5f7fc;--surface:#fff;--raised:#e2e8f2;--ink:#172039;--muted:#47546e;--line:#c1cbda;--accent:#066858;--arc:#6653bf;--on:white;--danger:#ac2144}\n#__g1u_card.orbita[data-theme=light][data-layout=compact]{--bg:#edf3fa;--accent:#386312;--arc:#176492}\n#__g1u_card.orbita,#__g1u_card.orbita *{box-sizing:border-box}\n#__g1u_card.orbita [hidden],#__g1u_card.orbita[hidden]{display:none!important}\n#__g1u_card.orbita :is(button,select){display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font:600 13px system-ui;min-height:36px;border-radius:10px;border:1px solid transparent;color:var(--ink);background:var(--surface);padding:8px;letter-spacing:normal;text-transform:none}\n#__g1u_card.orbita button:hover:not(:disabled){border-color:var(--accent)}\n#__g1u_card.orbita button:disabled{opacity:.55;cursor:not-allowed}\n#__g1u_card.orbita :focus-visible{outline:2px solid var(--arc);outline-offset:2px}\n#__g1u_card.orbita .symbol{width:19px;height:19px;flex:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round;fill:none}\n#__g1u_card.orbita :is(.brandbar,nav,.caption,.seg,.hero,.tools,.status,label){display:flex;align-items:center;gap:8px}\n#__g1u_card.orbita .brandbar{padding:13px 16px 8px}\n#__g1u_card.orbita .brandbar button{min-width:36px;padding:6px}\n#__g1u_card.orbita label input[type=checkbox]{width:24px;height:24px}\n#__g1u_card.orbita .workspace .tools button{min-height:32px}\n#__g1u_card.orbita .workspace label{flex-wrap:wrap}\n#__g1u_card.orbita .workspace select{max-width:100%}\n#__g1u_card.orbita .brandmark svg{display:block;width:30px;height:30px}\n#__g1u_card.orbita .brandbar strong{flex:1;font:750 16px system-ui;letter-spacing:-.5px}\n#__g1u_card.orbita :is(.brandbar,.tools,nav) button{color:var(--muted);background:transparent}\n#__g1u_card.orbita nav{padding:0 14px;border-bottom:1px solid var(--line);gap:0}\n#__g1u_card.orbita nav button{flex:1;border-radius:0;border-bottom-width:2px;padding:10px 4px}\n#__g1u_card.orbita nav .symbol{display:none}\n#__g1u_card.orbita nav [aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}\n#__g1u_card.orbita .brandbar [aria-pressed=true]{background:var(--raised);color:var(--accent)}\n#__g1u_card.orbita .workspace> :is(main,section){display:block;min-width:0;padding:15px 16px;margin:0}\n#__g1u_card.orbita .hero{justify-content:space-between;margin-bottom:14px;background:var(--surface);border-radius:16px;padding:14px 15px}\n#__g1u_card.orbita .heading{min-width:0;overflow-wrap:anywhere}\n#__g1u_card.orbita .status{font:700 11px system-ui;text-transform:uppercase;letter-spacing:1px;color:var(--accent);margin-bottom:4px}\n#__g1u_card.orbita .pt{width:7px;height:7px;border-radius:50%;background:var(--accent)!important;flex:none}\n#__g1u_card.orbita .heading b{font:720 24px/1.2 system-ui;letter-spacing:-.8px}\n#__g1u_card.orbita :is(.info,small,p,.log,.aviso){font:12px/1.45 system-ui;color:var(--muted);margin:4px 0 0;overflow-wrap:anywhere}\n#__g1u_card.orbita .dial{width:78px;height:78px;flex:none;padding:6px;border-radius:50%;color:var(--arc);background:var(--raised)}\n#__g1u_card.orbita .dial.measured{background:conic-gradient(var(--arc) var(--ratio),var(--line) 0);color:var(--ink)}\n#__g1u_card.orbita .dial span{display:grid;place-items:center;font-size:20px;font-weight:700;border-radius:50%;height:100%;background:var(--surface)}\n#__g1u_card.orbita .dial .symbol{width:32px;height:32px}\n#__g1u_card.orbita .caption,#__g1u_card.orbita label{justify-content:space-between;font:600 13px system-ui}\n#__g1u_card.orbita .caption{margin-bottom:7px}\n#__g1u_card.orbita .caption small{margin:0;text-align:right}\n#__g1u_card.orbita .seg{padding:4px;border-radius:12px;background:var(--surface);gap:3px}\n#__g1u_card.orbita .seg button{flex:1;padding:6px 3px;min-height:32px;color:var(--muted)}\n#__g1u_card.orbita .seg button.on{background:var(--raised);color:var(--ink)}\n#__g1u_card.orbita .tempo{margin-top:14px}\n#__g1u_card.orbita .tempo small{color:var(--accent)}\n#__g1u_card.orbita input{accent-color:var(--accent);cursor:pointer}\n#__g1u_card.orbita input[type=range]{display:block;width:100%;height:24px;margin:0 0 5px}\n#__g1u_card.orbita .commands{display:grid;gap:7px;margin-top:14px}\n#__g1u_card.orbita .commands button{min-height:40px;font-size:14px}\n#__g1u_card.orbita .principal,#__g1u_card.orbita [data-quick=solve]{background:var(--accent);color:var(--on);font-weight:700}\n#__g1u_card.orbita .hint{color:var(--accent);border-color:var(--line);background:transparent}\n#__g1u_card.orbita .tools{justify-content:space-between;margin-top:6px}\n#__g1u_card.orbita .tools button{font-size:12px;padding:4px;min-height:28px}\n#__g1u_card.orbita .chips{display:grid;grid-template-columns:1fr 1fr;gap:6px}\n#__g1u_card.orbita .chip{justify-content:flex-start;padding:12px 8px;font-size:12px;text-align:left}\n#__g1u_card.orbita .chip.on{border-color:var(--accent)}\n#__g1u_card.orbita .chip .symbol{color:var(--accent)}\n#__g1u_card.orbita label{padding:12px 0;border-bottom:1px solid var(--line)}\n#__g1u_card.orbita input[type=checkbox]{width:20px;height:20px}\n#__g1u_card.orbita h2{margin:0;font:700 19px system-ui}\n#__g1u_card.orbita .back{margin-top:12px;color:var(--accent)}\n#__g1u_card.orbita .quick,#__g1u_card.orbita .track{display:none}\n#__g1u_card.orbita[data-layout=compact] .workspace{display:grid;grid-template-columns:51px minmax(0,1fr);border-top:1px solid var(--line)}\n#__g1u_card.orbita[data-layout=compact] nav{flex-direction:column;padding:10px 5px;gap:5px;border:0;border-right:1px solid var(--line)}\n#__g1u_card.orbita[data-layout=compact] nav button{flex:none;width:40px;height:40px;border:0;border-radius:10px}\n#__g1u_card.orbita[data-layout=compact] nav button:hover,#__g1u_card.orbita[data-layout=compact] nav button[aria-pressed=true]{background:var(--surface)}\n#__g1u_card.orbita[data-layout=compact] nav .symbol{display:block}\n#__g1u_card.orbita[data-layout=compact] :is(nav span,.modes,.commands,.dial,.rates,.status){display:none}\n#__g1u_card.orbita[data-layout=compact] .hero{padding:0;margin:0;background:transparent}\n#__g1u_card.orbita[data-layout=compact] .heading b{font-size:22px}\n#__g1u_card.orbita[data-layout=compact] .track{display:block;height:5px;background:var(--line);margin-top:9px;border-radius:3px}\n#__g1u_card.orbita .track i{display:block;background:var(--arc);width:var(--ratio);height:100%;border-radius:3px}\n#__g1u_card.orbita[data-layout=compact] .quick{display:flex;gap:6px;margin-top:13px}\n#__g1u_card.orbita .quick button{flex:1;flex-direction:column;padding:10px 3px;font-size:12px}\n#__g1u_card.orbita[data-layout=compact] .workspace> :is(main,section){padding:12px}\n#__g1u_card.orbita[data-layout=compact] .chip{padding:9px 4px;overflow-wrap:anywhere}\n#__g1u_card.orbita[data-layout=compact] .brandbar{padding:8px 12px}\n#__g1u_card.orbita[data-layout=compact] .tempo input{margin-bottom:0}\n@media(prefers-reduced-motion:no-preference){\n  #__g1u_card.orbita[data-reduce=false] .workspace> :is(main,section){animation:g1-enter .16s ease-out}\n  #__g1u_card.orbita[data-reduce=false] button{transition:background-color .15s,border-color .15s}\n}\n@keyframes g1-enter{from{opacity:.5;transform:translateY(3px)}}\n";
 /**
  * ui.js — menu do G1 Games Helper na versão USERSCRIPT
  * ====================================================
@@ -3643,54 +3757,13 @@ if (typeof window !== 'undefined') {
     if (document.getElementById(ID_CSS)) return;
     const s = document.createElement('style');
     s.id = ID_CSS;
-    s.textContent = `
-#${ID_BTN}{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:46px;height:46px;
-  border-radius:50%;border:1px solid rgba(255,255,255,.14);cursor:pointer;font-size:21px;
-  background:#171923;color:#fff;box-shadow:0 8px 26px rgba(0,0,0,.45);display:flex;
-  align-items:center;justify-content:center;transition:transform .15s,background .15s}
-#${ID_BTN}:hover{transform:scale(1.06)}
-#${ID_BTN}.on{background:#65e1c1;color:#06231f}
-#${ID_CARD}{position:fixed;right:16px;bottom:72px;z-index:2147483647;box-sizing:border-box;width:min(344px,calc(100vw - 32px));
-  max-height:76vh;overflow:auto;background:#10151d;color:#e9ebf2;border-radius:14px;
-  border:1px solid rgba(255,255,255,.10);box-shadow:0 14px 40px rgba(0,0,0,.55);
-  font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:13px}
-#${ID_CARD}[hidden],#${ID_CARD} [hidden]{display:none!important}
-#${ID_CARD} nav{display:flex;margin-bottom:13px;border-bottom:1px solid #354050}
-#${ID_CARD} nav button{flex:1;border:0;border-bottom:2px solid transparent;padding:9px 0;background:none;color:#b6c1cf;font:600 13px system-ui;cursor:pointer}
-#${ID_CARD} nav button[aria-pressed=true]{color:#65e1c1;border-color:#65e1c1}
-#${ID_CARD} section{background:#19212c;border-radius:12px;padding:12px}
-#${ID_CARD} button:focus-visible{outline:2px solid #65e1c1}
-#${ID_CARD} .h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
-#${ID_CARD} .h b{flex:1;font-size:13.5px}
-#${ID_CARD} .h small{opacity:.55;font-size:10.5px}
-#${ID_CARD} .x{all:unset;cursor:pointer;opacity:.7;padding:0 3px}
-#${ID_CARD} .pt{width:9px;height:9px;border-radius:50%;background:#b6c1cf;flex:0 0 9px}
-#${ID_CARD} .info{font-size:11.5px;color:#b6c1cf;margin-bottom:9px}
-#${ID_CARD} .acao{width:100%;padding:10px;border:none;border-radius:9px;cursor:pointer;
-  font:600 13px/1 inherit;background:#65e1c1;color:#06231f}
-#${ID_CARD} .acao:disabled{opacity:.45;cursor:not-allowed}
-#${ID_CARD} .sec{margin-top:11px}
-#${ID_CARD} .t{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#b6c1cf;
-  display:flex;justify-content:space-between;margin-bottom:6px}
-#${ID_CARD} .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#171923;
-  border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:4px}
-#${ID_CARD} #__g1u_acoes{grid-template-columns:1fr 1fr}
-#${ID_CARD} .seg button{padding:7px 4px;border:none;border-radius:6px;cursor:pointer;
-  background:transparent;color:#b6c1cf;font:600 11.5px/1 inherit}
-#${ID_CARD} .seg button.on{background:#65e1c1;color:#06231f}
-#${ID_CARD} .chips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-#${ID_CARD} .chip{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;
-  cursor:pointer;text-align:left;background:#171923;border:1px solid rgba(255,255,255,.09);
-  color:#e9ebf2;font:500 11.5px/1.2 inherit}
-#${ID_CARD} .chip:hover{border-color:rgba(78,205,196,.55)}
-#${ID_CARD} .chip.on{border-color:#65e1c1;background:rgba(78,205,196,.10)}
-#${ID_CARD} .log{margin-top:10px;font-size:11px;color:#b6c1cf;background:#171923;
-  border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:8px 10px;word-break:break-word}
-#${ID_CARD} .log:empty{display:none}
-#${ID_CARD} .aviso{margin-top:9px;font-size:11px;color:#ffcf8b;background:rgba(255,180,80,.10);
-  border:1px solid rgba(255,180,80,.35);border-radius:8px;padding:7px 9px}
-#${ID_CARD} .aviso[hidden]{display:none}
-`;
+    s.textContent = menuStyles + `
+#${ID_BTN}{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:48px;height:48px;
+  border-radius:14px;border:0;cursor:pointer;padding:0;background:none;box-shadow:0 6px 20px #0004}
+#${ID_BTN} svg{width:100%;height:100%;display:block}
+#${ID_CARD}{position:fixed;right:12px;bottom:74px;z-index:2147483647;width:min(370px,calc(100vw - 24px));
+  max-height:calc(100dvh - 86px);overflow:auto;border-radius:16px;box-shadow:0 12px 36px #0005}
+#${ID_CARD} [hidden],#${ID_CARD}[hidden]{display:none!important}`;
     (document.head || document.documentElement).appendChild(s);
   }
 
@@ -3705,7 +3778,8 @@ if (typeof window !== 'undefined') {
       const b = el('button');
       b.id = ID_BTN;
       b.title = 'G1 Games Helper';
-      b.textContent = '🧩';
+      b.setAttribute('aria-label','G1 Games Helper');
+      b.setAttribute('aria-expanded','false');
       b.onclick = () => UI.alternar();
       document.body.appendChild(b);
     }
@@ -3714,39 +3788,16 @@ if (typeof window !== 'undefined') {
       const c = el('div');
       c.id = ID_CARD;
       c.hidden = true;
-      c.innerHTML = `
-        <div class="h"><span class="pt"></span><b id="__g1u_jogo">—</b>
-          <small>G1 Helper</small><button class="x" id="__g1u_fechar">✕</button></div>
-        <nav aria-label="Menu">
-          <button data-view="play" aria-pressed="true">Partida</button>
-          <button data-view="history">Histórico</button>
-          <button data-view="games">Jogos</button>
-        </nav>
-        <section id="__g1u_play">
-        <div class="info" id="__g1u_info"></div>
-        <div class="t" style="margin-top:2px"><span>Modo</span><small id="__g1u_acao_nota"></small></div>
-        <div class="seg" id="__g1u_acoes" style="margin-bottom:9px">
-          <button data-acao="assistido">Só mostrar</button>
-          <button data-acao="automatico">Resolver</button>
-        </div>
-        <button class="acao" id="__g1u_acao" disabled>—</button>
-        <button id="__g1u_hint" style="background:#252938;color:#65e1c1;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Pedir uma dica</button>
-        <div class="aviso" id="__g1u_aviso" hidden></div>
-        <div class="sec">
-          <div class="t"><span>Ritmo</span><small id="__g1u_nota"></small></div>
-          <div class="seg" id="__g1u_seg">
-            <button data-modo="humano">Humano</button>
-            <button data-modo="normal">Normal</button>
-            <button data-modo="rapido">Rápido</button>
-          </div>
-          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#65e1c1;margin:8px 0 0;cursor:pointer">
-        </div>
-        </section>
-        <section id="__g1u_history" hidden></section>
-        <section id="__g1u_games" hidden><div class="chips" id="__g1u_chips"></div></section>
-        <div class="log" id="__g1u_log"></div>`;
+      c.className = 'orbita';
+      c.innerHTML = menuTemplate;
       document.body.appendChild(c);
-      const tabs = c.querySelectorAll('nav button');
+      document.getElementById(ID_BTN).replaceChildren(c.querySelector('.brandmark svg').cloneNode(true));
+      UI.displayGame = window.g1Menu.mount(c, apply => {
+        try { apply(JSON.parse(ler('__g1u_appearance','{}'))); } catch { apply({}); }
+      }, settings => gravar('__g1u_appearance',JSON.stringify(settings)));
+      c.querySelector('#__g1u_detectar').onclick = () => UI.detectar();
+      c.querySelector('#__g1u_limpar').onclick = () => { window.revelarLimpar(true); UI.log('Marcas removidas.'); };
+      const tabs = c.querySelectorAll('[data-view]');
       for (const tab of tabs) tab.onclick = () => {
         for (const t of tabs) {
           t.setAttribute('aria-pressed',String(t === tab));
@@ -3756,6 +3807,10 @@ if (typeof window !== 'undefined') {
       };
 
       c.querySelector('#__g1u_fechar').onclick = () => UI.fechar();
+      c.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !e.defaultPrevented) UI.fechar();
+        e.stopPropagation();
+      });
       c.querySelector('#__g1u_acoes').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-acao]');
         if (!b) return;
@@ -3806,7 +3861,8 @@ if (typeof window !== 'undefined') {
     if (n) n.textContent = MODOS_ACAO[UI.modoAcao] || '';
     // o ritmo só faz diferença quando o helper joga
     const blocoRitmo = card.querySelector('#__g1u_seg');
-    if (blocoRitmo) blocoRitmo.parentElement.hidden = UI.modoAcao === 'assistido';
+    if (blocoRitmo) blocoRitmo.parentElement.hidden = UI.modoAcao === 'assistido' && card.dataset.layout !== 'compact';
+    // O Atalho sempre permite escolher a velocidade antes de resolver.
     UI.pintarBotao();
   };
 
@@ -3837,7 +3893,8 @@ if (typeof window !== 'undefined') {
     if (!box) return;
     box.innerHTML = JOGOS.map(j =>
       `<button class="chip${UI.jogo && UI.jogo.id === j.id ? ' on' : ''}" data-id="${j.id}">
-         <span>${j.emoji}</span><span>${j.nome}</span></button>`).join('');
+         <span>${j.nome}</span></button>`).join('');
+    for (const chip of box.children) chip.prepend(window.g1Menu.icon(chip.dataset.id));
   };
 
   UI.log = function (t) {
@@ -3856,7 +3913,8 @@ if (typeof window !== 'undefined') {
     const c = document.getElementById(ID_CARD);
     const b = document.getElementById(ID_BTN);
     if (c) c.hidden = false;
-    if (b) b.classList.add('on');
+    if (b) b.setAttribute('aria-expanded','true');
+    c?.querySelector('[data-view=play]').focus();
     UI.detectar();
   };
 
@@ -3864,7 +3922,7 @@ if (typeof window !== 'undefined') {
     const c = document.getElementById(ID_CARD);
     const b = document.getElementById(ID_BTN);
     if (c) c.hidden = true;
-    if (b) b.classList.remove('on');
+    if (b) { b.setAttribute('aria-expanded','false'); b.focus(); }
   };
 
   UI.alternar = function () {
@@ -3875,7 +3933,7 @@ if (typeof window !== 'undefined') {
   // ── detecção na página ─────────────────────────────────────────────────────
 
   UI.textoInfo = function (res) {
-    const i = (res && res.info) || {};
+    const i = res?.info || res || {};
     switch (res && res.strategy) {
       case 'dito': return `${i.linhas || 6} linhas · 5 letras · 6 tentativas`;
       case 'soletra': return `letras ${i.letras || '?'} · ${i.achadas != null ? i.achadas + '/' + i.total : '?'} palavras`;
@@ -3890,6 +3948,7 @@ if (typeof window !== 'undefined') {
 
   UI.aplicar = function (res) {
     UI.detectado = res;
+    document.getElementById('__g1u_sub').textContent = res?.found ? 'Jogo detectado' : 'Sem partida';
     const card = document.getElementById(ID_CARD);
     if (!card) return false;
     const pt = card.querySelector('.pt'), jogoEl = card.querySelector('#__g1u_jogo'),
@@ -3898,7 +3957,7 @@ if (typeof window !== 'undefined') {
     if (res && res.found) {
       UI.jogo = JOGOS.find(j => j.id === res.strategy) || { id: res.strategy, nome: res.strategy, emoji: '🎮', acao: 'Resolver' };
       pt.style.background = '#57d97f';
-      jogoEl.textContent = UI.jogo.emoji + ' ' + UI.jogo.nome;
+      jogoEl.textContent = UI.jogo.nome;
       infoEl.textContent = UI.textoInfo(res);
       const history = card.querySelector('#__g1u_history');
       if (!history.hidden) window.g1ShowHistory(history, UI.jogo);
@@ -3914,8 +3973,9 @@ if (typeof window !== 'undefined') {
       infoEl.textContent = '';
       acaoEl.disabled = true;
       acaoEl.textContent = 'Abra um jogo do G1';
-      UI.log('Use os atalhos abaixo para abrir um jogo.');
+      UI.log('Abra uma partida na aba Jogos.');
     }
+    UI.displayGame(UI.jogo, res);
     UI.pintarChips();
     return !!(res && res.found);
   };

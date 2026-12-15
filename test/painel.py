@@ -30,7 +30,9 @@ with sync_playwright() as pw:
     popup.click('#dica')
     assert popup.evaluate('last.action')=='hint'
     popup.click('[data-acao=automatico]')
+    popup.click('[data-view=settings]')
     popup.uncheck('#fechar-popup')
+    popup.click('[data-view=play]')
     popup.locator('#velocidade').fill('2.4')
     popup.reload()
     assert popup.input_value('#velocidade') == '2.4'
@@ -80,6 +82,10 @@ with sync_playwright() as pw:
     src = 'userscript/g1-games-helper.user.js'
     user.add_script_tag(path=src)
     user.click('#__g1u_btn')
+    user.locator('#__g1u_card .dial').get_by_text('47%',exact=True).wait_for()
+    user.click('#__g1u_card [data-view=settings]')
+    user.select_option('#__g1u_card [data-pref=theme]', 'light')
+    user.click('#__g1u_card [data-view=play]')
     user.click('#__g1u_hint')
     assert user.locator('#__g1_hint strong').inner_text() == '5'
     user.click('#__g1u_btn')
@@ -94,5 +100,10 @@ with sync_playwright() as pw:
     user.locator('#__g1u_history [data-event=hint]').first.wait_for()
     user.click('#__g1u_card [data-view=play]')
     assert user.locator('#__g1u_speed').is_visible()
-    print('PASS userscript gerado: dica e preferência de velocidade')
+    assert user.locator('#__g1u_card').get_attribute('data-theme') == 'light'
+    user.click('#__g1u_card [data-view=settings]')
+    user.select_option('#__g1u_card [data-pref=layout]', 'compact')
+    user.click('#__g1u_card [data-view=play]')
+    assert user.locator('#__g1u_card [data-quick=hint]').is_visible()
+    print('PASS userscript: dica, preferências, histórico, tema e layout')
     browser.close()

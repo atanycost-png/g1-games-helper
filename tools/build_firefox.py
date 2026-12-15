@@ -60,7 +60,7 @@ def transform() -> None:
     text = text.replace(
         '<button data-acao="automatico">Resolver</button>',
         '',
-    ).replace("G1 Games Helper", "Logic Games Helper")
+    ).replace('<button data-quick="solve" data-icon="play">Resolver</button>', '').replace("G1 Games Helper", "Logic Games Helper")
     html.write_text(text, encoding="utf-8", newline="\n")
 
     # Nome público dentro do popup/CSS; URLs e diagnósticos do domínio continuam.
@@ -99,7 +99,8 @@ def validate() -> list[str]:
         errors.append("background/service worker presente")
     if manifest.get("content_scripts", [{}])[0].get("matches") != ["https://g1.globo.com/*"]:
         errors.append("host não está restrito ao G1")
-    if "automatico" in (OUT / "popup.html").read_text(encoding="utf-8"):
+    popup_html = (OUT / "popup.html").read_text(encoding="utf-8")
+    if 'data-quick="solve"' in popup_html or "automatico" in popup_html:
         errors.append("botão automático presente no popup")
     for p in OUT.rglob("*"):
         if not p.is_file() or p.suffix not in {".js", ".html", ".css", ".json"}:

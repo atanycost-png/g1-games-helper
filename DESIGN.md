@@ -13,3 +13,9 @@ Placar noturno com marca geométrica de quatro peças, fundo #10151d, cartões #
 texto #f4f7fa, ação menta #65e1c1. Sem fontes externas, sem gradientes. Menu de 370 px,
 três destinos fixos: Partida, Histórico e Jogos. O jogo ativo é o título principal.
 Sem histórico: explicar o estado, sem dados de exemplo. Não confundir execução com vitória.
+## 4.4 · Órbita + Atalho
+Órbita usa grafite #131625, superfície #202439, menta #83efd4 e lilás #bbb2ff.
+Atalho troca para azul #102039 e lima #cdf86d, com navegação lateral. Usar a mesma
+estrutura de teclado e nomes nos dois layouts. Progresso só quando mensurável;
+sem proporção, apresentar o ícone do jogo. Guardar tema, layout e movimento localmente.
+O tema Sistema acompanha prefers-color-scheme. Priorizar prefers-reduced-motion.

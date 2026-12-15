@@ -163,11 +163,23 @@ o helper de novo continua enxergando o tabuleiro como ele realmente está.
   estimativa pela média das etapas, excluindo pausas. A preparação do jogo e
   a confirmação final podem levar tempo adicional.
 
-### Prévia da próxima versão
+### Órbita e Atalho (v4.4)
+
+Abra a **engrenagem → Menu** para alternar entre Órbita (padrão, abas superiores)
+e Atalho (compacto, navegação lateral). Quando há dados suficientes, o círculo ou a
+barra representa o preenchimento da partida na última leitura. Use **Atualizar**
+para reler a página. No Atalho, **Resolver** inicia a ação imediatamente. A variante
+assistiva do Firefox oferece apenas Dica e Mostrar.
+
+Na engrenagem, escolha o tema Escuro, Claro ou Sistema. O menu respeita a preferência
+de movimento reduzido do sistema e permite desligar as transições manualmente.
+Use Tab para navegar, Enter para ativar botões e Escape para voltar à partida.
+O tema e o menu são locais a cada instalação, separados do ritmo de cada jogo.
+
 
 Em Histórico, o gráfico dos últimos sete dias conta as execuções concluídas de cada dia no horário local. Selecione uma data para filtrar a lista e use **Todos os registros** para voltar. Os números refletem apenas os últimos 100 registros daquele jogo.
 
-No painel flutuante, **Compacto** esconde o tempo e a barra, mantendo percentual, pausa e cancelamento. **Expandir** restaura os detalhes. Veja as [três propostas de menu](sketches/README.md) antes da integração.
+No painel flutuante, **Compacto** esconde o tempo e a barra, mantendo percentual, pausa e cancelamento. **Expandir** restaura os detalhes. Essa opção é independente do menu Atalho.
 
 ## Pausar, continuar e cancelar
 
@@ -255,7 +267,8 @@ extension/
 ├── crossword.js        # palavras cruzadas (mini e grande)
 ├── solver.js           # backtracking 9×9 (com teste unitário)
 ├── background.js       # executor CDP (cliques e arrasto) + modo humanizado
-├── popup.html/js/css   # o menu
+├── popup.html/js       # estrutura e ações do popup
+├── menu.js, styles.css # interface compartilhada com o userscript
 └── icons/
 tools/                  # scripts CDP standalone (validação fora da extensão)
 bend/                   # solver de sudoku em Bend 2, com leis provadas

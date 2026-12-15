@@ -174,7 +174,7 @@
         parent.append(item);
         return item;
       };
-      add(root, 'b', game.nome, 'font:600 17px system-ui;color:#f4f7fa');
+      add(root, 'b', game.nome, 'font:600 17px system-ui;color:var(--ink)');
       if (!events.length) {
         add(root,'p','Suas dicas e resoluções aparecerão aqui.','margin:12px 0');
         return;
@@ -184,9 +184,9 @@
       const avg = done.length ? seconds(done.reduce((n,e)=>n+e.ms,0)/done.length) : '—';
       const grid = add(root,'div','','display:flex;gap:6px;margin:14px 0');
       for (const [label,value] of [['Concluídas',done.length],['Dicas',events.filter(e=>e.kind==='hint').length],['Média',avg]]) {
-        const box = add(grid,'div','','flex:1;background:#232f3e;padding:10px 6px;border-radius:10px;text-align:center');
-        add(box,'b',value,'display:block;color:#65e1c1;font:600 20px system-ui');
-        add(box,'span',label,'font:12px system-ui;color:#c8d2df');
+        const box = add(grid,'div','','flex:1;background:var(--surface);padding:10px 6px;border-radius:10px;text-align:center');
+        add(box,'b',value,'display:block;color:var(--accent);font:600 20px system-ui');
+        add(box,'span',label,'font:12px system-ui;color:var(--muted)');
       }
       // Datas locais: uma mudança de horário pode deixar o dia com 23 ou 25 horas.
       const today = new Date();
@@ -197,10 +197,10 @@
       });
       const peak = Math.max(1,...days.map(d=>d.count));
       const caption = add(root,'div','','display:flex;align-items:center;justify-content:space-between;gap:6px');
-      add(caption,'b','Últimos 7 dias','font:600 13px system-ui;color:#f4f7fa');
-      const reset = add(caption,'button','Todos os registros','padding:4px 0;background:none;border:0;color:#65e1c1;cursor:pointer;font:12px system-ui');
+      add(caption,'b','Últimos 7 dias','font:600 13px system-ui;color:var(--ink)');
+      const reset = add(caption,'button','Todos os registros','padding:4px 0;background:none;border:0;color:var(--accent);cursor:pointer;font:12px system-ui');
       const chart = add(root,'div','','display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:8px 0');
-      const summary = add(root,'div','','font:12px system-ui;color:#c8d2df;margin-bottom:5px');
+      const summary = add(root,'div','','font:12px system-ui;color:var(--muted);margin-bottom:5px');
       const labels = {hint:'Dica',cancel:'Cancelada',done:'Concluída',partial:'Parcial',error:'Falha'};
       const list = add(root,'div','','max-height:160px;overflow:auto');
       const date = new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -209,31 +209,31 @@
         for (const [i,btn] of Array.from(chart.children).entries()) {
           const active = days[i] === day;
           btn.setAttribute('aria-pressed',String(active));
-          btn.style.background = active ? '#355663' : '#232f3e';
+          btn.style.background = active ? 'var(--raised)' : 'var(--surface)';
         }
         summary.textContent = day ? day.date.toLocaleDateString('pt-BR') + ' · ' + day.rows.length + ' registros'
           : 'Concluídas por dia · selecione uma data para filtrar';
         for (const event of day ? day.rows : events) {
-          const row = add(list,'div','','display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #354050;font:13px system-ui;color:#c8d2df');
+          const row = add(list,'div','','display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font:13px system-ui;color:var(--muted)');
           row.dataset.event = event.kind;
           add(row,'span',date.format(event.at));
           add(row,'span',labels[event.kind]+(event.ms ? ' · '+seconds(event.ms) : ''));
         }
       }
       for (const day of days) {
-        const btn = add(chart,'button','','padding:5px 0;min-width:0;border:none;border-radius:6px;cursor:pointer;color:#f4f7fa;font:12px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:end');
+        const btn = add(chart,'button','','padding:5px 0;min-width:0;border:none;border-radius:6px;cursor:pointer;color:var(--ink);font:12px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:end');
         btn.dataset.day = day.date.toLocaleDateString('pt-BR');
         btn.dataset.done = day.count;
         btn.setAttribute('aria-label',`${btn.dataset.day}: ${day.count} concluídas`);
         add(btn,'b',day.count);
-        const bar = add(btn,'span','','width:50%;background:#65e1c1;border-radius:3px;margin:4px 0');
+        const bar = add(btn,'span','','width:50%;background:var(--accent);border-radius:3px;margin:4px 0');
         bar.style.height = Math.round(34*day.count/peak)+'px';
         add(btn,'span',day.date.getDate());
         btn.onclick = () => filter(day);
       }
       reset.onclick = () => filter(null);
       filter(null);
-      const clear = add(root,'button','Limpar histórico deste jogo','border:none;background:none;color:#ffb3be;font:13px system-ui;cursor:pointer;padding:12px 0 0');
+      const clear = add(root,'button','Limpar histórico deste jogo','border:none;background:none;color:var(--danger);font:13px system-ui;cursor:pointer;padding:12px 0 0');
       clear.onclick = async () => {
         if (!confirm('Excluir os registros locais de '+game.nome+'?')) return;
         try { await window.g1History.clear(game.id); await window.g1ShowHistory(root,game); }

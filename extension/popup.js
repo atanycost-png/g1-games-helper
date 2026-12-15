@@ -68,6 +68,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // o objeto nem existe e um acesso direto derruba TODO o DOMContentLoaded
   // (o popup abria sem botões). Aqui a falha é tolerada.
   const store = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) || null;
+  const displayGame = window.g1Menu.mount(document.querySelector('.orbita'),
+    apply => store ? store.get(['appearance'], data => apply(data.appearance)) : apply(),
+    appearance => store?.set({ appearance }));
   const slider = $('velocidade');
   slider.oninput = () => {
     modo = 'personalizado';
@@ -103,7 +106,8 @@ document.addEventListener('DOMContentLoaded', () => {
     [...acoesEl.children].forEach(b => b.classList.toggle('on', b.dataset.acao === modoAcao));
     acaoNota.textContent = (MODOS_ACAO[modoAcao] || {}).nota || '';
     // o ritmo só existe no modo automático — no assistido nada é digitado
-    $('ajuste-ritmo').hidden = modoAcao === 'assistido';
+    $('ajuste-ritmo').hidden = !document.querySelector('[data-acao=automatico]') ||
+      (modoAcao === 'assistido' && document.querySelector('.orbita').dataset.layout !== 'compact');
     pintarBotao();
   }
 
@@ -139,7 +143,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   fecharEl.addEventListener('change', () => { if (store) store.set({ fechar: fecharEl.checked }); });
 
-  const views = document.querySelectorAll('nav button');
+  const views = document.querySelectorAll('[data-view]');
   function showView(id) {
     for (const tab of views) {
       const selected = tab.dataset.view === id;
@@ -159,11 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
       b.className = 'chip' + (jogo && jogo.id === j.id ? ' on' : '');
       b.dataset.id = j.id;
       b.title = j.acao;
-      const emoji = document.createElement('span');
-      emoji.className = 'chip-emoji';
-      const glyphs = { dito:'Aa', soletra:'✳', combinado:'⠿', labirinto:'↱',
-        wordsearch:'⌕', crossword:'▦', g1:'9' };
-      emoji.textContent = glyphs[j.id] || '◎';
+      const emoji = window.g1Menu.icon(j.id);
       const nome = document.createElement('span');
       nome.textContent = j.nome;
       b.append(emoji, nome);
@@ -218,7 +218,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function textoInfo(res) {
-    const i = res.info || {};
+    const i = res.info || res;
     switch (res.strategy) {
       case 'dito': return `${i.linhas || 6} linhas · 5 letras · 6 tentativas`;
       case 'soletra': return `letras ${i.letras || '?'} · ${i.achadas != null ? i.achadas + '/' + i.total : '?'} palavras`;
@@ -258,8 +258,9 @@ document.addEventListener('DOMContentLoaded', () => {
       pintarBotao();
       sub.textContent = 'nada detectado nesta aba';
       const issue = res.diag && res.diag.issues && res.diag.issues[0];
-      log(MSG[issue] || 'Dica: abra um dos jogos do menu abaixo.');
+      log(MSG[issue] || 'Abra uma partida na aba Jogos.');
     }
+    displayGame(jogo, res);
     pintarChips();
     return !!res.found;
   }

@@ -82,54 +82,13 @@
     if (document.getElementById(ID_CSS)) return;
     const s = document.createElement('style');
     s.id = ID_CSS;
-    s.textContent = `
-#${ID_BTN}{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:46px;height:46px;
-  border-radius:50%;border:1px solid rgba(255,255,255,.14);cursor:pointer;font-size:21px;
-  background:#171923;color:#fff;box-shadow:0 8px 26px rgba(0,0,0,.45);display:flex;
-  align-items:center;justify-content:center;transition:transform .15s,background .15s}
-#${ID_BTN}:hover{transform:scale(1.06)}
-#${ID_BTN}.on{background:#65e1c1;color:#06231f}
-#${ID_CARD}{position:fixed;right:16px;bottom:72px;z-index:2147483647;box-sizing:border-box;width:min(344px,calc(100vw - 32px));
-  max-height:76vh;overflow:auto;background:#10151d;color:#e9ebf2;border-radius:14px;
-  border:1px solid rgba(255,255,255,.10);box-shadow:0 14px 40px rgba(0,0,0,.55);
-  font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:13px}
-#${ID_CARD}[hidden],#${ID_CARD} [hidden]{display:none!important}
-#${ID_CARD} nav{display:flex;margin-bottom:13px;border-bottom:1px solid #354050}
-#${ID_CARD} nav button{flex:1;border:0;border-bottom:2px solid transparent;padding:9px 0;background:none;color:#b6c1cf;font:600 13px system-ui;cursor:pointer}
-#${ID_CARD} nav button[aria-pressed=true]{color:#65e1c1;border-color:#65e1c1}
-#${ID_CARD} section{background:#19212c;border-radius:12px;padding:12px}
-#${ID_CARD} button:focus-visible{outline:2px solid #65e1c1}
-#${ID_CARD} .h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
-#${ID_CARD} .h b{flex:1;font-size:13.5px}
-#${ID_CARD} .h small{opacity:.55;font-size:10.5px}
-#${ID_CARD} .x{all:unset;cursor:pointer;opacity:.7;padding:0 3px}
-#${ID_CARD} .pt{width:9px;height:9px;border-radius:50%;background:#b6c1cf;flex:0 0 9px}
-#${ID_CARD} .info{font-size:11.5px;color:#b6c1cf;margin-bottom:9px}
-#${ID_CARD} .acao{width:100%;padding:10px;border:none;border-radius:9px;cursor:pointer;
-  font:600 13px/1 inherit;background:#65e1c1;color:#06231f}
-#${ID_CARD} .acao:disabled{opacity:.45;cursor:not-allowed}
-#${ID_CARD} .sec{margin-top:11px}
-#${ID_CARD} .t{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#b6c1cf;
-  display:flex;justify-content:space-between;margin-bottom:6px}
-#${ID_CARD} .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#171923;
-  border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:4px}
-#${ID_CARD} #__g1u_acoes{grid-template-columns:1fr 1fr}
-#${ID_CARD} .seg button{padding:7px 4px;border:none;border-radius:6px;cursor:pointer;
-  background:transparent;color:#b6c1cf;font:600 11.5px/1 inherit}
-#${ID_CARD} .seg button.on{background:#65e1c1;color:#06231f}
-#${ID_CARD} .chips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-#${ID_CARD} .chip{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;
-  cursor:pointer;text-align:left;background:#171923;border:1px solid rgba(255,255,255,.09);
-  color:#e9ebf2;font:500 11.5px/1.2 inherit}
-#${ID_CARD} .chip:hover{border-color:rgba(78,205,196,.55)}
-#${ID_CARD} .chip.on{border-color:#65e1c1;background:rgba(78,205,196,.10)}
-#${ID_CARD} .log{margin-top:10px;font-size:11px;color:#b6c1cf;background:#171923;
-  border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:8px 10px;word-break:break-word}
-#${ID_CARD} .log:empty{display:none}
-#${ID_CARD} .aviso{margin-top:9px;font-size:11px;color:#ffcf8b;background:rgba(255,180,80,.10);
-  border:1px solid rgba(255,180,80,.35);border-radius:8px;padding:7px 9px}
-#${ID_CARD} .aviso[hidden]{display:none}
-`;
+    s.textContent = menuStyles + `
+#${ID_BTN}{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:48px;height:48px;
+  border-radius:14px;border:0;cursor:pointer;padding:0;background:none;box-shadow:0 6px 20px #0004}
+#${ID_BTN} svg{width:100%;height:100%;display:block}
+#${ID_CARD}{position:fixed;right:12px;bottom:74px;z-index:2147483647;width:min(370px,calc(100vw - 24px));
+  max-height:calc(100dvh - 86px);overflow:auto;border-radius:16px;box-shadow:0 12px 36px #0005}
+#${ID_CARD} [hidden],#${ID_CARD}[hidden]{display:none!important}`;
     (document.head || document.documentElement).appendChild(s);
   }
 
@@ -144,7 +103,8 @@
       const b = el('button');
       b.id = ID_BTN;
       b.title = 'G1 Games Helper';
-      b.textContent = '🧩';
+      b.setAttribute('aria-label','G1 Games Helper');
+      b.setAttribute('aria-expanded','false');
       b.onclick = () => UI.alternar();
       document.body.appendChild(b);
     }
@@ -153,39 +113,16 @@
       const c = el('div');
       c.id = ID_CARD;
       c.hidden = true;
-      c.innerHTML = `
-        <div class="h"><span class="pt"></span><b id="__g1u_jogo">—</b>
-          <small>G1 Helper</small><button class="x" id="__g1u_fechar">✕</button></div>
-        <nav aria-label="Menu">
-          <button data-view="play" aria-pressed="true">Partida</button>
-          <button data-view="history">Histórico</button>
-          <button data-view="games">Jogos</button>
-        </nav>
-        <section id="__g1u_play">
-        <div class="info" id="__g1u_info"></div>
-        <div class="t" style="margin-top:2px"><span>Modo</span><small id="__g1u_acao_nota"></small></div>
-        <div class="seg" id="__g1u_acoes" style="margin-bottom:9px">
-          <button data-acao="assistido">Só mostrar</button>
-          <button data-acao="automatico">Resolver</button>
-        </div>
-        <button class="acao" id="__g1u_acao" disabled>—</button>
-        <button id="__g1u_hint" style="background:#252938;color:#65e1c1;font:600 14px system-ui;border:none;border-radius:9px;width:100%;padding:9px;margin-top:6px;cursor:pointer">Pedir uma dica</button>
-        <div class="aviso" id="__g1u_aviso" hidden></div>
-        <div class="sec">
-          <div class="t"><span>Ritmo</span><small id="__g1u_nota"></small></div>
-          <div class="seg" id="__g1u_seg">
-            <button data-modo="humano">Humano</button>
-            <button data-modo="normal">Normal</button>
-            <button data-modo="rapido">Rápido</button>
-          </div>
-          <input id="__g1u_speed" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1" style="width:100%;accent-color:#65e1c1;margin:8px 0 0;cursor:pointer">
-        </div>
-        </section>
-        <section id="__g1u_history" hidden></section>
-        <section id="__g1u_games" hidden><div class="chips" id="__g1u_chips"></div></section>
-        <div class="log" id="__g1u_log"></div>`;
+      c.className = 'orbita';
+      c.innerHTML = menuTemplate;
       document.body.appendChild(c);
-      const tabs = c.querySelectorAll('nav button');
+      document.getElementById(ID_BTN).replaceChildren(c.querySelector('.brandmark svg').cloneNode(true));
+      UI.displayGame = window.g1Menu.mount(c, apply => {
+        try { apply(JSON.parse(ler('__g1u_appearance','{}'))); } catch { apply({}); }
+      }, settings => gravar('__g1u_appearance',JSON.stringify(settings)));
+      c.querySelector('#__g1u_detectar').onclick = () => UI.detectar();
+      c.querySelector('#__g1u_limpar').onclick = () => { window.revelarLimpar(true); UI.log('Marcas removidas.'); };
+      const tabs = c.querySelectorAll('[data-view]');
       for (const tab of tabs) tab.onclick = () => {
         for (const t of tabs) {
           t.setAttribute('aria-pressed',String(t === tab));
@@ -195,6 +132,10 @@
       };
 
       c.querySelector('#__g1u_fechar').onclick = () => UI.fechar();
+      c.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !e.defaultPrevented) UI.fechar();
+        e.stopPropagation();
+      });
       c.querySelector('#__g1u_acoes').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-acao]');
         if (!b) return;
@@ -245,7 +186,8 @@
     if (n) n.textContent = MODOS_ACAO[UI.modoAcao] || '';
     // o ritmo só faz diferença quando o helper joga
     const blocoRitmo = card.querySelector('#__g1u_seg');
-    if (blocoRitmo) blocoRitmo.parentElement.hidden = UI.modoAcao === 'assistido';
+    if (blocoRitmo) blocoRitmo.parentElement.hidden = UI.modoAcao === 'assistido' && card.dataset.layout !== 'compact';
+    // O Atalho sempre permite escolher a velocidade antes de resolver.
     UI.pintarBotao();
   };
 
@@ -276,7 +218,8 @@
     if (!box) return;
     box.innerHTML = JOGOS.map(j =>
       `<button class="chip${UI.jogo && UI.jogo.id === j.id ? ' on' : ''}" data-id="${j.id}">
-         <span>${j.emoji}</span><span>${j.nome}</span></button>`).join('');
+         <span>${j.nome}</span></button>`).join('');
+    for (const chip of box.children) chip.prepend(window.g1Menu.icon(chip.dataset.id));
   };
 
   UI.log = function (t) {
@@ -295,7 +238,8 @@
     const c = document.getElementById(ID_CARD);
     const b = document.getElementById(ID_BTN);
     if (c) c.hidden = false;
-    if (b) b.classList.add('on');
+    if (b) b.setAttribute('aria-expanded','true');
+    c?.querySelector('[data-view=play]').focus();
     UI.detectar();
   };
 
@@ -303,7 +247,7 @@
     const c = document.getElementById(ID_CARD);
     const b = document.getElementById(ID_BTN);
     if (c) c.hidden = true;
-    if (b) b.classList.remove('on');
+    if (b) { b.setAttribute('aria-expanded','false'); b.focus(); }
   };
 
   UI.alternar = function () {
@@ -314,7 +258,7 @@
   // ── detecção na página ─────────────────────────────────────────────────────
 
   UI.textoInfo = function (res) {
-    const i = (res && res.info) || {};
+    const i = res?.info || res || {};
     switch (res && res.strategy) {
       case 'dito': return `${i.linhas || 6} linhas · 5 letras · 6 tentativas`;
       case 'soletra': return `letras ${i.letras || '?'} · ${i.achadas != null ? i.achadas + '/' + i.total : '?'} palavras`;
@@ -329,6 +273,7 @@
 
   UI.aplicar = function (res) {
     UI.detectado = res;
+    document.getElementById('__g1u_sub').textContent = res?.found ? 'Jogo detectado' : 'Sem partida';
     const card = document.getElementById(ID_CARD);
     if (!card) return false;
     const pt = card.querySelector('.pt'), jogoEl = card.querySelector('#__g1u_jogo'),
@@ -337,7 +282,7 @@
     if (res && res.found) {
       UI.jogo = JOGOS.find(j => j.id === res.strategy) || { id: res.strategy, nome: res.strategy, emoji: '🎮', acao: 'Resolver' };
       pt.style.background = '#57d97f';
-      jogoEl.textContent = UI.jogo.emoji + ' ' + UI.jogo.nome;
+      jogoEl.textContent = UI.jogo.nome;
       infoEl.textContent = UI.textoInfo(res);
       const history = card.querySelector('#__g1u_history');
       if (!history.hidden) window.g1ShowHistory(history, UI.jogo);
@@ -353,8 +298,9 @@
       infoEl.textContent = '';
       acaoEl.disabled = true;
       acaoEl.textContent = 'Abra um jogo do G1';
-      UI.log('Use os atalhos abaixo para abrir um jogo.');
+      UI.log('Abra uma partida na aba Jogos.');
     }
+    UI.displayGame(UI.jogo, res);
     UI.pintarChips();
     return !!(res && res.found);
   };
