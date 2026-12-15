@@ -465,22 +465,14 @@ ORGÃO(5,v) SAUDE(5,v) REDE(4,h).
 As letras das respostas também carregam `data-id` (o índice da palavra), mas o JSON é a
 fonte confiável.
 
-**Por que NÃO automatizamos a marcação (o jogo é Svelte 5 com event delegation):**
+**Resolver:** o `mousedown` no SVG inicia o gesto, mas não fixa a origem. Envie
+um `mousemove` **na primeira letra** antes de percorrer as demais. Use
+`getScreenCTM()` para converter as coordenadas da grade em coordenadas da janela.
+Finalize com `mouseup`, inclusive se a execução for cancelada. No Chromium sem
+login, o placar foi de 0/7 para 7/7. A confirmação por palavra vem de
+`.suggestion.matched`; o destaque visual do helper não conta como jogada.
 
-* Listeners registrados no `<svg>`: `Q("mousedown", I, Tt)`, `Q("mouseleave"/"mouseup", I, wt)`,
-  `Q("mousemove"/"touchmove", I, y)`, `Q("touchstart", I, Tt)`, `Q("touchend", I, wt)`.
-* `Tt` só liga o flag "selecionando"; `y` (mousemove) exige esse flag e lê
-  **`event.offsetX/offsetY`** (não `clientX`) para calcular
-  `col = floor(offsetX / (largura * 1.2) * 12)`; `wt` finaliza a jogada.
-* O `*1.2` compensa o **devicePixelRatio** do Chrome/Edge (`dt()` = UA "Chrome" +
-  vendor "Google Inc." ⇒ `true` também no Edge; a tela de teste está em 125%).
-* **Testado sem sucesso (6 abordagens):** `dispatchEvent` de `MouseEvent` e `PointerEvent`
-  no `<svg>`, no `<g>` e no `<text>`; `offsetX/offsetY` forçados via `Object.defineProperty`;
-  com e sem foco (`Page.bringToFront`); clique/arrasto real por CDP
-  (`Input.dispatchMouseEvent`, mouse e touch) com as coordenadas que a fórmula do jogo espera
-  (célula 3 = offsetX 161 de 552). Os eventos **chegam** (um contador próprio confirma
-  `down/move/up` no svg), mas a seleção do jogo não avança.
-* **Solução adotada** (decisão de projeto: *"só deixar as palavras em highlight"*):
+**Só mostrar:**
   destacar as respostas na própria grade — `<rect class="__g1ws_hl">` inserido no `<g>` da
   célula (antes do `<text>`, atrás da letra), uma cor por palavra — mais uma legenda
   flutuante (`#__g1ws_legenda`) com as palavras e as cores. O jogador marca arrastando.
@@ -609,11 +601,10 @@ Gabarito: `https://g1.globo.com/jogos/static/combinado.json`
 (as palavras não foram clicadas e parece que o seletor está errado). Filtrar por
 `cell--selected`/`cell--chosen`, ou simplesmente por `button.cell`.
 
-**Preencher:** clicar as 4 palavras do grupo e em "Confirmar". O slot do grupo muda
-de `Grupo N` para `GN` — é assim que a extensão confirma o acerto.
-
-**Validação:** grupo "Objetivo" (`meta`, `propósito`, `alvo`, `intenção`) → o slot
-virou **G1** e o jogo avançou para o "Grupo 2".
+**Preencher:** selecionar os quatro grupos em sequência. Só confirmar depois de 16 seleções, quando o botão estiver habilitado. Os botões G2/G3/G4 já
+aparecem na partida nova. Contar os cartões `div.group.group--responsive`
+e esperar a reorganização. Ao perder, o jogo também pode revelar todas as
+respostas: a confirmação final depende da mensagem de vitória, não da contagem.
 
 ---
 

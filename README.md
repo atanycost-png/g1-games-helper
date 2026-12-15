@@ -8,18 +8,22 @@ Não depende de nenhum serviço local, chave de API ou modelo de linguagem: os
 gabaritos vêm dos **JSONs estáticos que o próprio site já envia ao navegador**, ou
 da base de palavras embutida no bundle do jogo. Tudo roda no cliente.
 
+![Órbita, Atalho e tema claro no Chromium](assets/v4.4/menus.png)
+
+[Validação e limitações da versão 4.4.1](docs/VALIDACAO-4.4.1.md)
+
 ## Jogos suportados
 
 | Jogo | Como resolve | Status |
 |---|---|---|
 | 🔢 **Sudoku (G1)** | lê a grade `DIV.cell` e resolve por backtracking | ✅ validado |
 | 🐴 **Dito** (Wordle) | palavra do dia lida da base embutida no bundle do site | ✅ validado |
-| 🔤 **Soletra** (Spelling Bee) | digita as palavras do `soletra.json` | ✅ validado (12 palavras/rodada) |
+| 🔤 **Soletra** (Spelling Bee) | digita as palavras do `soletra.json` | ✅ validado (21/21 na rodada de teste) |
 | 🧩 **Combinado** (Connections) | agrupa pelas `groups` + `words` do `combinado.json` | ✅ validado |
-| 🌀 **Labirinto** | traça o `solution_path` do `labirinto.json` com arrasto real | ✅ validado |
-| 🔎 **Caça-Palavras** | **destaca** as respostas na grade (`answer` + `suggestions`) | ✅ validado |
-| ⬜ **Palavras Cruzadas** (mini e grande) | preenche pelo `cruzada_mini.json` / `cruzada.json` | ✅ validado (74/74 células) |
-| 🌐 **Sudoku.com** | lê `localStorage['main_game']` e preenche o canvas | ✅ validado (43 células, 0 erros) |
+| 🌀 **Labirinto** | traça o `solution_path` e confere a palavra no painel do jogo | ✅ validado |
+| 🔎 **Caça-Palavras** | destaca ou seleciona as palavras e verifica a confirmação do jogo | ✅ validado |
+| ⬜ **Palavras Cruzadas** (mini e grande) | preenche pelo `cruzada_mini.json` / `cruzada.json` | ✅ validado (23/23 e 78/78 na rodada de teste) |
+| 🌐 **Sudoku.com** | lê `localStorage['main_game']` e preenche o canvas | ✅ validado (43 entradas; veja condições de teste) |
 | 📋 **Grade HTML 9×9** / **Formulário 9×9** | fallbacks genéricos | nunca exercitados em site real |
 
 ## Instalação
@@ -58,9 +62,7 @@ cada jogo. Nos gerenciadores que suportam, também entram atalhos no menu nativo
 | Sudoku.com (canvas) | ✅ | ❌ indisponível |
 | Preferências | `chrome.storage` | `GM_setValue` (fallback `localStorage`) |
 
-O motivo das duas lacunas é o mesmo: o Sudoku.com e o arrasto do Labirinto exigem
-**input real** (`Input.dispatchMouseEvent`), que só existe via `chrome.debugger` —
-API de extensão, indisponível em userscript.
+O userscript não tem acesso a `chrome.debugger`. Por isso, não atende ao Sudoku.com e no Labirinto orienta o trajeto manual.
 
 > O arquivo `.user.js` é **gerado** a partir dos mesmos módulos da extensão, então
 > não há duas bases de código para manter. Depois de mexer em `extension/*.js`,
@@ -76,7 +78,22 @@ do botão:
 - **Ritmo** — `Humano` (pausas e movimento naturais), `Normal` ou `Rápido`;
 - **Fechar o popup ao agir** — deixando marcado, a página recupera o foco (o G1
   pausa o jogo quando a janela perde o foco) e você acompanha o robô trabalhando;
-- **Jogos suportados** — chips; clicar abre o jogo numa aba nova.
+- **Jogos** — atalhos para abrir os jogos em uma nova aba.
+
+### Partida e Histórico (v4.3)
+
+A aba **Partida** salva o modo e o ritmo por jogo. O novo padrão é **Só mostrar**
+até escolher Resolver para aquele jogo. Arraste os painéis de dica, guia e execução
+pela faixa superior; use **−** para minimizar e **+** para restaurar.
+
+Em **Histórico**, consulte os últimos 100 registros locais do jogo atual. Cada
+registro tem tipo, data e duração, sem respostas ou URLs. A média considera só
+execuções automáticas concluídas pelo helper e exclui pausas. Não é o tempo do
+relógio do site nem uma confirmação de vitória. Dicas são contadas a cada revelação;
+resoluções parciais, cancelamentos e erros aparecem separadamente. O histórico não
+acompanha jogadas manuais. Use **Limpar histórico deste jogo** para apagá-lo.
+A extensão usa chrome.storage.local; o userscript usa o armazenamento do gerenciador
+ou localStorage do site quando a API não está disponível.
 
 Durante a execução aparece um **painel flutuante** na página com o passo a passo do
 jogo (lista de palavras, grupos, trajeto em setas, legenda de cores…), que pode ser
@@ -133,15 +150,60 @@ e **nunca** tocam no estado do jogo: a detecção inclusive as ignora, então ro
 o helper de novo continua enxergando o tabuleiro como ele realmente está.
 *Limpar marcas* (no popup) remove tudo.
 
+## Dicas, velocidade e progresso
+
+- **Uma dica por vez** abre um cartão sem preencher nem enviar nada. Use
+  **Próxima dica** para trocar a resposta visível. A sequência usa a partida
+  no momento do pedido; feche e peça de novo para reler a grade.
+- Sudoku e Cruzadas indicam linha e coluna. Dito revela uma letra, Soletra uma
+  palavra, Combinado uma palavra do grupo, Caça-Palavras uma palavra e sua
+  posição inicial, e Labirinto uma direção por vez.
+- Em **Resolver**, arraste o controle de **0,5× a 4×**. A preferência fica salva
+  para as próximas partidas. O ajuste altera as pausas, não o relógio do jogo.
+  Os três atalhos continuam disponíveis; Rápido usa entrada direta.
+- A barra mostra etapas percorridas, não pontuação. O tempo restante é uma
+  estimativa pela média das etapas, excluindo pausas. A preparação do jogo e
+  a confirmação final podem levar tempo adicional.
+
+### Órbita e Atalho (v4.4)
+
+Abra a **engrenagem → Menu** para alternar entre Órbita (padrão, abas superiores)
+e Atalho (compacto, navegação lateral). Quando há dados suficientes, o círculo ou a
+barra representa o preenchimento da partida na última leitura. Use **Atualizar**
+para reler a página. No Atalho, **Resolver** inicia a ação imediatamente. A variante
+assistiva do Firefox oferece apenas Dica e Mostrar.
+
+Na engrenagem, escolha o tema Escuro, Claro ou Sistema. O menu respeita a preferência
+de movimento reduzido do sistema e permite desligar as transições manualmente.
+Use Tab para navegar, Enter para ativar botões e Escape para voltar à partida.
+O tema e o menu são locais a cada instalação, separados do ritmo de cada jogo.
+
+
+Em Histórico, o gráfico dos últimos sete dias conta as execuções concluídas de cada dia no horário local. Selecione uma data para filtrar a lista e use **Todos os registros** para voltar. Os números refletem apenas os últimos 100 registros daquele jogo.
+
+No painel flutuante, **Compacto** esconde o tempo e a barra, mantendo percentual, pausa e cancelamento. **Expandir** restaura os detalhes. Essa opção é independente do menu Atalho.
+
+## Pausar, continuar e cancelar
+
+Em **Resolver**, use a barra no canto inferior esquerdo da página. Você pode
+fechar o popup. Com o foco na página, **Alt+Shift+P** pausa ou continua;
+**Alt+Shift+C** cancela. Prefira os atalhos durante o arrasto do Labirinto
+para não deslocar o mouse.
+
+O controle vale para o helper, não para o relógio do jogo. Uma ação em curso
+pode terminar antes da pausa. Cancelar não desfaz jogadas. Não edite a grade
+em pausa: cancele antes de jogar manualmente. Só uma execução automática por
+aba é aceita. No modo **Só mostrar**, não há execução a controlar.
+
 ## Modo humanizado
 
 O ritmo (só faz diferença no modo **Resolver**) é aplicado em todos os jogos:
 
 - **Dito** — digita letra a letra com pausa variável e confirma com ENTER;
 - **Soletra** — digita cada palavra tecla a tecla, com pausa maior a cada 4;
-- **Combinado** — clica as 4 palavras com pausa entre elas e confirma o grupo;
+- **Combinado** — seleciona as 16 palavras em blocos de quatro e confirma uma única vez;
 - **Labirinto** — arrasta o mouse casa por casa, com movimento interpolado;
-- **Caça-Palavras** — revela uma palavra por vez;
+- **Caça-Palavras** — seleciona uma palavra por vez e pula as já confirmadas;
 - **Sudoku / Cruzadas** — pausa de 220–540 ms por célula e pausa maior a cada ~12.
 
 ### O que "modo humano" significa
@@ -163,7 +225,7 @@ npm run build:store
 ```
 
 O resultado é `dist/g1-games-helper-store.zip`. O build remove Sudoku.com,
-`chrome.debugger`, o service worker e `<all_urls>`, mas mantém os seis jogos do
+`chrome.debugger`, o service worker e `<all_urls>`, mas mantém os jogos do
 G1. Ele falha se esses itens ou marcadores de transformação aparecerem no
 artefato. Não edite `dist/` manualmente.
 
@@ -175,12 +237,13 @@ Detalhes e checklist estão em [`docs/LOJA.md`](docs/LOJA.md).
 
 ## Quando é preciso `chrome.debugger`
 
-Dois jogos são `<canvas>` e **ignoram eventos sintéticos** (testado com
-`PointerEvent`, `MouseEvent`, `mousemove` prévio, `isTrusted` forjado e
-`dispatchEvent` em todos os alvos):
+A extensão completa pode usar essa permissão em dois jogos:
 
-- **Sudoku.com** — cliques por coordenada + teclado numérico;
-- **Labirinto** — arrasto contínuo pelo caminho.
+- **Sudoku.com** — cliques por coordenada e teclado numérico. Se a grade ainda
+  não foi detectada, ligue e desligue o lápis antes de clicar em Atualizar.
+  O site pode só criar `main_game` depois da primeira interação. Deixe o lápis desligado.
+- **Labirinto** — arrasto real como alternativa quando o jogo não aceita o sintético.
+  O envio de eventos por si só não comprova vitória.
 
 Nesses casos o plano é enviado ao service worker, que usa a API `debugger`
 (mesmo caminho do DevTools, `Input.dispatchMouseEvent`). É por isso que o manifest
@@ -207,7 +270,8 @@ extension/
 ├── crossword.js        # palavras cruzadas (mini e grande)
 ├── solver.js           # backtracking 9×9 (com teste unitário)
 ├── background.js       # executor CDP (cliques e arrasto) + modo humanizado
-├── popup.html/js/css   # o menu
+├── popup.html/js       # estrutura e ações do popup
+├── menu.js, styles.css # interface compartilhada com o userscript
 └── icons/
 tools/                  # scripts CDP standalone (validação fora da extensão)
 bend/                   # solver de sudoku em Bend 2, com leis provadas
@@ -217,8 +281,17 @@ docs/REFERENCIA.md      # descobertas, evidências, pitfalls e histórico
 
 ## Testes
 
+Para testar o Firefox, gere o pacote com `npm run build:firefox` e execute
+`python test/firefox_smoke.py` com Playwright e Firefox instalados.
+`python test/live_g1.py sudoku dito` **envia jogadas reais** em perfil descartável.
+Passe somente os jogos que quer exercitar; o teste não usa sua conta.
+
 ```bash
-npm test                   # unitário do solver (offline, sem browser)
+npm test                   # solver e controles (offline, sem browser)
+npm run test:controls      # fixtures locais: requer Python, Playwright e Chromium
+python test/mv3.py         # extensão instalada em Chromium de teste, canvas local
+npm run test:menu          # painel, histórico e extensão em Chromium
+python test/live_hints.py dito soletra  # opcional, abre jogos reais sem enviar respostas
 npm run test:integration   # integração com fixture do G1 via CDP (precisa do Edge em 9222)
 
 python tools/test_jogos_cdp.py              # todos os jogos (injeta a extensão real)
@@ -240,8 +313,7 @@ G1 em ~0,1 s.
 
 ## Privacidade e uso
 
-- A extensão **não envia nada para fora**: não há telemetria, analytics, servidor
-  próprio ou chave de API. As únicas requisições são para o próprio site do jogo,
+- Não há telemetria própria nem chave de API. O site recebe as jogadas normalmente. As únicas requisições são para o próprio site do jogo,
   na origem dele.
 - Ela **não automatiza login nem lê credenciais**. Se o site exigir sessão, faça
   login você mesmo — a extensão usa a sessão que já existe no navegador.

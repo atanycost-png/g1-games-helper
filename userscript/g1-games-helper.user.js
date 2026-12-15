@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         G1 Games Helper
 // @namespace    https://github.com/atanycost-png/g1-games-helper
-// @version      4.1.0
+// @version      4.4.1
 // @description  Mostra ou resolve Sudoku, Dito, Soletra, Combinado, Caça-Palavras e Cruzadas do G1; no Labirinto mostra o caminho.
 // @author       atanycost-png
 // @license      MIT
@@ -53,68 +53,83 @@
  * e ainda mutava a entrada (o bug de "detecta o tabuleiro mas não resolve").
  */
 
-function solveSudoku(grid) {
-  // Cópia profunda PRIMEIRO: todo o backtracking acontece aqui.
-  const g = grid.map(row => row.slice());
+function boxIndex(r, c) {
+  return Math.floor(r / 3) * 3 + Math.floor(c / 3);
+}
 
-  function isValid(row, col, num) {
-    for (let c = 0; c < 9; c++) if (g[row][c] === num) return false;
-    for (let r = 0; r < 9; r++) if (g[r][col] === num) return false;
-    const br = 3 * Math.floor(row / 3);
-    const bc = 3 * Math.floor(col / 3);
-    for (let r = br; r < br + 3; r++) {
-      for (let c = bc; c < bc + 3; c++) {
-        if (g[r][c] === num) return false;
-      }
+// Cada bit representa um dígito já usado na linha, coluna ou bloco.
+function sudokuMasks(grid) {
+  if (!Array.isArray(grid) || grid.length !== 9) return null;
+  const rows = new Uint16Array(9);
+  const cols = new Uint16Array(9);
+  const boxes = new Uint16Array(9);
+  for (let r = 0; r < 9; r++) {
+    if (!Array.isArray(grid[r]) || grid[r].length !== 9) return null;
+    for (let c = 0; c < 9; c++) {
+      const n = grid[r][c];
+      if (n === 0) continue;
+      if (!Number.isInteger(n) || n < 1 || n > 9) return null;
+      const bit = 1 << n;
+      const b = boxIndex(r, c);
+      if ((rows[r] | cols[c] | boxes[b]) & bit) return null;
+      rows[r] |= bit;
+      cols[c] |= bit;
+      boxes[b] |= bit;
     }
-    return true;
   }
-
-  function solve() {
-    for (let r = 0; r < 9; r++) {
-      for (let c = 0; c < 9; c++) {
-        if (g[r][c] === 0) {
-          for (let num = 1; num <= 9; num++) {
-            if (isValid(r, c, num)) {
-              g[r][c] = num;
-              if (solve()) return true;
-              g[r][c] = 0;
-            }
-          }
-          return false;
-        }
-      }
-    }
-    return true;
-  }
-
-  return solve() ? g : null;
+  return { rows, cols, boxes };
 }
 
 function validateGrid(grid) {
+  return sudokuMasks(grid) !== null;
+}
+
+function solveSudoku(grid) {
+  const masks = sudokuMasks(grid);
+  if (!masks) return null;
+  const { rows, cols, boxes } = masks;
+  const g = grid.map(row => row.slice());
+  const empty = [];
   for (let r = 0; r < 9; r++) {
     for (let c = 0; c < 9; c++) {
-      if (grid[r][c] !== 0) {
-        const num = grid[r][c];
-        grid[r][c] = 0;
-        for (let c2 = 0; c2 < 9; c2++) {
-          if (c2 !== c && grid[r][c2] === num) { grid[r][c] = num; return false; }
-        }
-        for (let r2 = 0; r2 < 9; r2++) {
-          if (r2 !== r && grid[r2][c] === num) { grid[r][c] = num; return false; }
-        }
-        const br = 3 * Math.floor(r / 3);
-        const bc = 3 * Math.floor(c / 3);
-        for (let r2 = br; r2 < br + 3; r2++) {
-          for (let c2 = bc; c2 < bc + 3; c2++) {
-            if ((r2 !== r || c2 !== c) && grid[r2][c2] === num) { grid[r][c] = num; return false; }
-          }
-        }
-        grid[r][c] = num;
-      }
+      if (!g[r][c]) empty.push({ r, c, b: boxIndex(r, c) });
     }
   }
-  return true;
+
+  function solve() {
+    // Prioriza a casa com menos opções. Zero opções invalida o ramo.
+    let best = null, options = 0, min = 10;
+    for (const cell of empty) {
+      const { r, c, b } = cell;
+      if (g[r][c]) continue;
+      const bits = 0x3fe & ~(rows[r] | cols[c] | boxes[b]); // bits 1 a 9
+      if (!bits) return false;
+      let count = 0;
+      for (let x = bits; x; x &= x - 1) count++;
+      if (count < min) {
+        best = cell;
+        options = bits;
+        min = count;
+      }
+    }
+    if (!best) return true;
+    const { r, c, b } = best;
+    for (; options; options &= options - 1) {
+      const bit = options & -options;
+      g[r][c] = Math.log2(bit);
+      rows[r] |= bit;
+      cols[c] |= bit;
+      boxes[b] |= bit;
+      if (solve()) return true;
+      rows[r] &= ~bit;
+      cols[c] &= ~bit;
+      boxes[b] &= ~bit;
+      g[r][c] = 0;
+    }
+    return false;
+  }
+
+  return solve() ? g : null;
 }
 
 if (typeof window !== 'undefined') {
@@ -326,8 +341,10 @@ async function cwFill(answer, opts) {
   let ok = 0, erros = [];
   let palavraAtual = -1, contadorPalavra = 0;
   for (const item of fila) {
+    window.__g1Run?.progress?.(contadorPalavra, fila.length, 'casas');
     const d = human ? Math.round((180 + Math.random() * 260) / speed) : Math.round(45 / speed);
     await sleepMs(d);
+    await window.__g1Run?.checkpoint();
     const lido = await cwTypeInto(item.cell, item.letra);
     if (lido === item.letra) ok++;
     else erros.push({ col: item.col, row: item.row, quer: item.letra, ficou: lido });
@@ -336,7 +353,7 @@ async function cwFill(answer, opts) {
     if (human && contadorPalavra % 4 === 0) await sleepMs(Math.round((450 + Math.random() * 700) / speed));
   }
 
-  return { success: true, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
+  return { success: erros.length === 0, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
 }
 
 /** Extrai o quadro no formato 9x9/矩形 usado pelo popup (para o mini-preview). */
@@ -404,7 +421,6 @@ if (typeof window !== 'undefined') {
   window.__g1Crossword = { cwIsPage, cwDetect, cwLoadAnswer, cwFill, cwAsGrid, cwNorm, cwTypeInto, cwEnsureGame };
 }
 
-
 /* ---------- wordsearch.js ---------- */
 
 /**
@@ -416,17 +432,9 @@ if (typeof window !== 'undefined') {
  *    <g transform="translate(col row)"> com um <text> folha (a letra).
  *    O viewBox é "-0.5 -0.5 12 12" (1 unidade = 1 célula).
  *
- *  • O jogador marca uma palavra ARRASTANDO o mouse (mousedown → mousemove →
- *    mouseup) sobre as células. O handler do jogo lê `event.offsetX/offsetY`
- *    (NÃO clientX/clientY) e calcula:
- *        col = floor(offsetX / (largura * 1.2) * 12)
- *    O `×1.2` compensa o devicePixelRatio do Chrome/Edge.
- *
- *  • É Svelte 5 com EVENT DELEGATION: `Q("mousedown", I, Tt)`, `Q("mousemove",
- *    I, y)`, `Q("mouseup", I, wt)`. Eventos sintéticos (dispatchEvent, inclusive
- *    os do CDP) NÃO acionam a seleção — testado de todas as formas. Por isso
- *    NÃO automatizamos a marcação: DESTACAMOS as respostas na grade e o jogador
- *    marca com o mouse (decisão de projeto: "só deixar as palavras em highlight").
+ *  • No modo Resolver o mousedown inicia o gesto, mas é o PRIMEIRO mousemove
+ *    que escolhe a casa inicial. Confirmação: .suggestion.matched do site.
+ *    O modo assistido só destaca e não dispara eventos.
  *
  *  • O GABARITO vem do JSON ESTÁTICO do próprio site — mesma origem, portanto
  *    `fetch` simples, sem CORS, sem permissão extra, sem nada rodando no PC:
@@ -616,16 +624,28 @@ if (typeof window !== 'undefined') {
       ].join(';');
       document.body.appendChild(leg);
     }
-    leg.innerHTML =
-      '<div style="font-weight:700;margin-bottom:6px">Palavras (' + palavras.length + ')</div>' +
-      palavras.map(w =>
-        '<div style="display:flex;align-items:center;gap:7px;margin:3px 0">' +
-        '<span style="width:11px;height:11px;border-radius:3px;background:' + w.cor + ';display:inline-block"></span>' +
-        '<span>' + w.palavra + '</span>' +
-        '<span style="opacity:.6;font-size:11px">' + w.casas.length + '</span>' +
-        '</div>').join('') +
-      '<div style="opacity:.6;font-size:11px;margin-top:7px">' +
-      'Marque na grade arrastando o mouse.</div>';
+    leg.replaceChildren();
+    const titulo = document.createElement('div');
+    titulo.textContent = 'Palavras (' + palavras.length + ')';
+    titulo.style.cssText = 'font-weight:700;margin-bottom:6px';
+    leg.appendChild(titulo);
+    for (const w of palavras) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:7px;margin:3px 0';
+      const swatch = document.createElement('span');
+      swatch.style.cssText = 'width:11px;height:11px;border-radius:3px;display:inline-block;background:' + w.cor;
+      const word = document.createElement('span');
+      word.textContent = w.palavra;
+      const count = document.createElement('span');
+      count.textContent = String(w.casas.length);
+      count.style.cssText = 'opacity:.6;font-size:11px';
+      row.append(swatch, word, count);
+      leg.appendChild(row);
+    }
+    const hint = document.createElement('div');
+    hint.textContent = 'Marque na grade arrastando o mouse.';
+    hint.style.cssText = 'opacity:.6;font-size:11px;margin-top:7px';
+    leg.appendChild(hint);
   };
 
   /**
@@ -675,6 +695,58 @@ if (typeof window !== 'undefined') {
 
     return { ok: true, palavras: palavras.length, marcadas: postos, faltou: faltou, svg: svg };
   };
+
+  WS.play = async function (palavras, opts = {}) {
+    let marcadas = 0;
+    const fail = erro => ({ ok: false, marcadas, erro });
+    const svg = WS.findSvg();
+    if (!svg || !palavras.length) return fail('Grade ou palavras ausentes');
+    const norm = s => WS.norm(s).replace(/\s+/g, '');
+    const suggestion = word => [...document.querySelectorAll('.suggestion')]
+      .find(el => norm(el.textContent) === norm(word));
+    const matched = word => suggestion(word)?.classList.contains('matched');
+    // Verifica todo o roteiro antes de alterar a partida.
+    for (const { palavra, casas } of palavras) {
+      const text = casas.map(c => WS.gDe(svg, ...c)?.querySelector('text')?.textContent).join('');
+      if (!suggestion(palavra) || norm(text) !== norm(palavra)) {
+        return fail('Grade diferente do gabarito. Recarregue a página.');
+      }
+    }
+    WS.clear();
+    const speed = opts.speed || 1;
+    for (const { palavra, casas } of palavras) {
+      await window.__g1Run?.checkpoint();
+      window.__g1Run?.progress?.(marcadas, palavras.length, 'palavras');
+      if (matched(palavra)) { marcadas++; continue; }
+      if (!svg.isConnected || !svg.getScreenCTM()) return fail('Grade indisponível');
+      const mouse = (type, cell) => {
+        const point = new DOMPoint(...cell).matrixTransform(svg.getScreenCTM());
+        svg.dispatchEvent(new MouseEvent(type, {
+          bubbles: true, cancelable: true, view: window, buttons: type === 'mouseup' ? 0 : 1,
+          clientX: point.x, clientY: point.y
+        }));
+      };
+      let pos = casas[0];
+      mouse('mousedown', pos);
+      try {
+        for (const cell of casas) {
+          await window.__g1Run?.checkpoint();
+          pos = cell;
+          mouse('mousemove', pos);
+          if (opts.human !== false) await sleep((35 + Math.random() * 45) / speed);
+        }
+      } finally {
+        mouse('mouseup', pos);
+      }
+      for (let i = 0; i < 24 && !matched(palavra); i++) await sleep(50);
+      if (!matched(palavra)) return fail('O jogo não confirmou ' + palavra + '. Tente Só mostrar.');
+      marcadas++;
+      window.__g1Run?.progress?.(marcadas, palavras.length, 'palavras');
+      if (opts.human !== false) await sleep((300 + Math.random() * 250) / speed);
+    }
+    return { ok: true, marcadas };
+  };
+  window.wsPlay = WS.play;
 
   WS.CORES = CORES;
   window.__g1Wordsearch = WS;
@@ -820,6 +892,167 @@ if (typeof window !== 'undefined') {
 
   // ── painel flutuante (o "menu" na página) ──────────────────────────────────
 
+  // Histórico local: somente tipo, instante e duração. Nunca guarda o gabarito.
+  const keyFor = game => 'g1:history:' + game;
+  const extensionStore = globalThis.chrome?.runtime?.id && globalThis.chrome.storage?.local;
+  let pending = Promise.resolve();
+  async function readEvents(game) {
+    const key = keyFor(game);
+    const data = extensionStore ? (await extensionStore.get(key))[key]
+      : typeof GM_getValue === 'function' ? GM_getValue(key, '[]') : localStorage.getItem(key);
+    const rows = JSON.parse(data || '[]');
+    return Array.isArray(rows) ? rows : [];
+  }
+  function save(game, entry) {
+    pending = pending.then(async () => {
+      const key = keyFor(game);
+      const rows = entry ? [entry, ...await readEvents(game)].slice(0, 100) : [];
+      const data = JSON.stringify(rows);
+      if (extensionStore) await extensionStore.set({[key]: data});
+      else if (typeof GM_setValue === 'function') GM_setValue(key, data);
+      else localStorage.setItem(key, data);
+    });
+    const result = pending;
+    pending = pending.catch(e => console.warn('Histórico local indisponível:', e.message));
+    return result;
+  }
+  window.g1History = {
+    list: game => pending.then(() => readEvents(game)),
+    clear: game => save(game, null),
+    add(game, kind, ms = 0) {
+      if (!game) return;
+      save(game, {kind, at: Date.now(), ms: Math.round(ms)});
+      return pending;
+    }
+  };
+
+  window.g1ShowHistory = async (root, game) => {
+    const ticket = Symbol();
+    root.ticket = ticket;
+    root.textContent = 'Carregando…';
+    if (!game) { root.textContent = 'Abra uma partida para consultar seu histórico.'; return; }
+    try {
+      const events = await window.g1History.list(game.id);
+      if (root.ticket !== ticket) return;
+      root.replaceChildren();
+      const add = (parent, tag, text, css) => {
+        const item = document.createElement(tag);
+        item.style.cssText = css || '';
+        item.textContent = text;
+        parent.append(item);
+        return item;
+      };
+      add(root, 'b', game.nome, 'font:600 17px system-ui;color:var(--ink)');
+      if (!events.length) {
+        add(root,'p','Suas dicas e resoluções aparecerão aqui.','margin:12px 0');
+        return;
+      }
+      const done = events.filter(e => e.kind === 'done');
+      const seconds = ms => Math.max(1, Math.round(ms / 1000)) + 's';
+      const avg = done.length ? seconds(done.reduce((n,e)=>n+e.ms,0)/done.length) : '—';
+      const grid = add(root,'div','','display:flex;gap:6px;margin:14px 0');
+      for (const [label,value] of [['Concluídas',done.length],['Dicas',events.filter(e=>e.kind==='hint').length],['Média',avg]]) {
+        const box = add(grid,'div','','flex:1;background:var(--surface);padding:10px 6px;border-radius:10px;text-align:center');
+        add(box,'b',value,'display:block;color:var(--accent);font:600 20px system-ui');
+        add(box,'span',label,'font:12px system-ui;color:var(--muted)');
+      }
+      // Datas locais: uma mudança de horário pode deixar o dia com 23 ou 25 horas.
+      const today = new Date();
+      const days = Array.from({length:7}, (_,i) => {
+        const date = new Date(today.getFullYear(),today.getMonth(),today.getDate()-6+i);
+        const rows = events.filter(e => new Date(e.at).toDateString() === date.toDateString());
+        return {date, rows, count:rows.filter(e=>e.kind==='done').length};
+      });
+      const peak = Math.max(1,...days.map(d=>d.count));
+      const caption = add(root,'div','','display:flex;align-items:center;justify-content:space-between;gap:6px');
+      add(caption,'b','Últimos 7 dias','font:600 13px system-ui;color:var(--ink)');
+      const reset = add(caption,'button','Todos os registros','padding:4px 0;background:none;border:0;color:var(--accent);cursor:pointer;font:12px system-ui');
+      const chart = add(root,'div','','display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:8px 0');
+      const summary = add(root,'div','','font:12px system-ui;color:var(--muted);margin-bottom:5px');
+      const labels = {hint:'Dica',cancel:'Cancelada',done:'Concluída',partial:'Parcial',error:'Falha'};
+      const list = add(root,'div','','max-height:160px;overflow:auto');
+      const date = new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      function filter(day) {
+        list.replaceChildren();
+        for (const [i,btn] of Array.from(chart.children).entries()) {
+          const active = days[i] === day;
+          btn.setAttribute('aria-pressed',String(active));
+          btn.style.background = active ? 'var(--raised)' : 'var(--surface)';
+        }
+        summary.textContent = day ? day.date.toLocaleDateString('pt-BR') + ' · ' + day.rows.length + ' registros'
+          : 'Concluídas por dia · selecione uma data para filtrar';
+        for (const event of day ? day.rows : events) {
+          const row = add(list,'div','','display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font:13px system-ui;color:var(--muted)');
+          row.dataset.event = event.kind;
+          add(row,'span',date.format(event.at));
+          add(row,'span',labels[event.kind]+(event.ms ? ' · '+seconds(event.ms) : ''));
+        }
+      }
+      for (const day of days) {
+        const btn = add(chart,'button','','padding:5px 0;min-width:0;border:none;border-radius:6px;cursor:pointer;color:var(--ink);font:12px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:end');
+        btn.dataset.day = day.date.toLocaleDateString('pt-BR');
+        btn.dataset.done = day.count;
+        btn.setAttribute('aria-label',`${btn.dataset.day}: ${day.count} concluídas`);
+        add(btn,'b',day.count);
+        const bar = add(btn,'span','','width:50%;background:var(--accent);border-radius:3px;margin:4px 0');
+        bar.style.height = Math.round(34*day.count/peak)+'px';
+        add(btn,'span',day.date.getDate());
+        btn.onclick = () => filter(day);
+      }
+      reset.onclick = () => filter(null);
+      filter(null);
+      const clear = add(root,'button','Limpar histórico deste jogo','border:none;background:none;color:var(--danger);font:13px system-ui;cursor:pointer;padding:12px 0 0');
+      clear.onclick = async () => {
+        if (!confirm('Excluir os registros locais de '+game.nome+'?')) return;
+        try { await window.g1History.clear(game.id); await window.g1ShowHistory(root,game); }
+        catch { clear.textContent = 'Não foi possível limpar. Tente novamente.'; }
+      };
+    } catch { root.textContent = 'Não foi possível ler o histórico local.'; }
+  };
+
+  // Cabeçalho comum aos painéis da página. O arrasto não dispara jogadas.
+  window.g1Dock = (host, body, name) => {
+    const strip = document.createElement('div');
+    strip.style.cssText = 'display:flex;align-items:center;gap:6px;background:#212433;color:#dbe5ef;border-radius:12px;padding:3px 8px;margin-bottom:4px;font:600 12px system-ui';
+    const grip = document.createElement('span');
+    grip.dataset.grip = '';
+    grip.textContent = '⠿  ' + name;
+    grip.style.cssText = 'flex:1;cursor:grab;touch-action:none;user-select:none;padding:5px';
+    const toggle = document.createElement('button');
+    toggle.style.cssText = 'background:none;border:0;color:#4ecdc4;font:600 18px system-ui;cursor:pointer;min-width:30px';
+    strip.append(grip,toggle);
+    body.before(strip);
+    function move(x,y) {
+      const bound = (pos,max) => Math.max(0,Math.min(pos,max));
+      Object.assign(host.style, {left: bound(x, innerWidth-host.offsetWidth)+'px',
+        top: bound(y,innerHeight-host.offsetHeight)+'px',right:'auto',bottom:'auto'});
+    }
+    let origin;
+    grip.onpointerdown = e => {
+      if (e.button !== 0) return;
+      const r = host.getBoundingClientRect();
+      origin = [e.clientX-r.left,e.clientY-r.top];
+      grip.setPointerCapture(e.pointerId);
+      e.stopPropagation();
+    };
+    grip.onpointermove = e => {
+      if (grip.hasPointerCapture(e.pointerId)) move(e.clientX-origin[0],e.clientY-origin[1]);
+    };
+    function paint() {
+      body.hidden = host.dataset.folded === 'yes';
+      toggle.textContent = body.hidden ? '+' : '−';
+      toggle.setAttribute('aria-label',body.hidden ? 'Restaurar' : 'Minimizar');
+      toggle.setAttribute('aria-expanded',String(!body.hidden));
+    }
+    toggle.onclick = () => {
+      host.dataset.folded = body.hidden ? 'no' : 'yes';
+      paint();
+      const r = host.getBoundingClientRect();
+      move(r.left,r.top);
+    };
+    paint();
+  };
+
   const PANEL_ID = '__g1g_panel';
   const CORES_JOGO = {
     dito: '#4FC3F7', soletra: '#FFD54F', combinado: '#81C784',
@@ -844,36 +1077,47 @@ if (typeof window !== 'undefined') {
       ].join(';');
       document.body.appendChild(el);
     }
+    el.replaceChildren();
     const cor = CORES_JOGO[titulo.toLowerCase()] || '#4FC3F7';
-    const esc = s => String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const mk = (tag, text, css) => {
+      const n = document.createElement(tag);
+      if (text != null) n.textContent = String(text);
+      if (css) n.style.cssText = css;
+      return n;
+    };
 
-    let h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">' +
-      '<span style="width:9px;height:9px;border-radius:50%;background:' + cor + '"></span>' +
-      '<b style="flex:1;font-size:13.5px">' + esc(titulo) + '</b>' +
-      '<span style="opacity:.65;font-size:11px">G1 Helper</span>' +
-      '<button id="__g1g_fechar" style="all:unset;cursor:pointer;opacity:.7;padding:0 3px">✕</button></div>';
+    const cab = mk('div', null, 'display:flex;align-items:center;gap:8px;margin-bottom:8px');
+    cab.appendChild(mk('span', null, 'width:9px;height:9px;border-radius:50%;background:' + cor));
+    cab.appendChild(mk('b', titulo, 'flex:1;font-size:13.5px'));
+    cab.appendChild(mk('span', 'G1 Helper', 'opacity:.65;font-size:11px'));
+    const fechar = mk('button', '✕', 'all:unset;cursor:pointer;opacity:.7;padding:0 3px');
+    fechar.id = '__g1g_fechar';
+    cab.appendChild(fechar);
+    el.appendChild(cab);
 
-    if (sub) h += '<div style="opacity:.78;font-size:12px;margin:-3px 0 9px">' + esc(sub) + '</div>';
-
+    if (sub) el.appendChild(mk('div', sub, 'opacity:.78;font-size:12px;margin:-3px 0 9px'));
     for (const s of (secoes || [])) {
-      if (s.titulo) h += '<div style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;' +
-        'opacity:.55;margin:10px 0 5px">' + esc(s.titulo) + '</div>';
-      if (s.html) { h += s.html; continue; }
+      if (s.titulo) el.appendChild(mk('div', s.titulo,
+        'font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.55;margin:10px 0 5px'));
+      // Nenhum chamador atual usa s.html. Se um módulo futuro precisar de HTML,
+      // ele deve construir nós DOM, não reabrir um sink de HTML.
+      if (s.html) { el.appendChild(mk('div', s.html)); continue; }
       for (const it of (s.itens || [])) {
-        h += '<div style="display:flex;align-items:center;gap:7px;margin:3px 0">' +
-          (it.cor ? '<span style="width:10px;height:10px;border-radius:3px;background:' + it.cor + ';flex:0 0 auto"></span>' : '') +
-          '<span style="flex:1">' + esc(it.txt) + '</span>' +
-          (it.nota ? '<span style="opacity:.55;font-size:11px">' + esc(it.nota) + '</span>' : '') +
-          '</div>';
+        const row = mk('div', null, 'display:flex;align-items:center;gap:7px;margin:3px 0');
+        if (it.cor) row.appendChild(mk('span', null,
+          'width:10px;height:10px;border-radius:3px;background:' + it.cor + ';flex:0 0 auto'));
+        row.appendChild(mk('span', it.txt, 'flex:1'));
+        if (it.nota) row.appendChild(mk('span', it.nota, 'opacity:.55;font-size:11px'));
+        el.appendChild(row);
       }
     }
-    if (rodape) h += '<div style="opacity:.55;font-size:11px;margin-top:10px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px">' +
-      esc(rodape) + '</div>';
-
-    el.innerHTML = h;
-    const x = document.getElementById('__g1g_fechar');
-    if (x) x.onclick = GC.painelFechar;
+    if (rodape) el.appendChild(mk('div', rodape,
+      'opacity:.55;font-size:11px;margin-top:10px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px'));
+    const body = document.createElement('div');
+    body.append(...el.childNodes);
+    el.append(body);
+    window.g1Dock(el,body,'Guia do jogo');
+    fechar.onclick = GC.painelFechar;
     return el;
   };
 
@@ -890,7 +1134,7 @@ if (typeof window !== 'undefined') {
       s = document.createElement('div');
       s.id = '__g1g_status';
       s.style.cssText = 'margin-top:9px;font-size:11.5px;opacity:.85;border-top:1px solid rgba(255,255,255,.1);padding-top:7px';
-      el.appendChild(s);
+      (el.lastElementChild || el).appendChild(s);
     }
     s.textContent = texto;
   };
@@ -961,7 +1205,6 @@ if (typeof window !== 'undefined') {
   window.gcCores = CORES_JOGO;
 })();
 
-
 /* ---------- dito.js ---------- */
 
 /**
@@ -1010,11 +1253,15 @@ if (typeof window !== 'undefined') {
     const urls = [...performance.getEntriesByType('resource')].map(r => r.name)
       .filter(u => new RegExp('/jogos/_astro/.*\\.js').test(u))
       .filter(u => !/ads|doubleclick|google|prebid|taboola|criteo|permutive|chartbeat|liadm|rubicon|amazon/i.test(u));
-    const ordem = cache ? [cache, ...urls.filter(u => u !== cache)] : urls;
+    // Prioriza a base do jogo e reutiliza os módulos versionados já carregados.
+    const indices = urls.filter(u => u.includes('/_astro/index.'));
+    const ordem = new Set([cache, ...indices, ...urls].filter(Boolean));
 
     for (const u of ordem) {
       try {
-        const t = await (await fetch(u, { cache: 'no-store' })).text();
+        const url = new URL(u);
+        if (url.origin !== location.origin || !/^\/jogos\/_astro\/.*\.js$/.test(url.pathname)) continue;
+        const t = await (await fetch(u, { cache: 'force-cache', mode: 'same-origin' })).text();
         const m = t.match(/JSON\.parse\('(\[\{"id":\d+,"date":\d+,"value":"[^"]+"\}[\s\S]*?\])'\)/);
         if (!m) continue;
         const lista = JSON.parse(m[1].replace(/\\'/g, "'"));
@@ -1026,7 +1273,8 @@ if (typeof window !== 'undefined') {
     return null;
   }
 
-  const chaveDia = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  const calendario = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const chaveDia = d => calendario.format(d);
 
   /** { palavra, data, total } da entrada de hoje. */
   D.palavraDeHoje = async function () {
@@ -1054,7 +1302,7 @@ if (typeof window !== 'undefined') {
       cls: [...r.children].map(c => String(c.className).replace(/svelte-\S+/g, '').trim())
     }));
     const usadas = linhas.filter(l => l.texto).length;
-    const vencedora = linhas.find(l => l.cls.length && l.cls.every(c => /correct/.test(c)));
+    const vencedora = linhas.find(l => l.cls.length && l.cls.every(c => /\bcorrect\b/.test(c)));
     const mesmaPalavra = !palavraDoDia || !vencedora ||
       window.gcNorm(vencedora.texto) === window.gcNorm(palavraDoDia);
     const tela = document.body.innerText.replace(/\s+/g, ' ');
@@ -1072,6 +1320,7 @@ if (typeof window !== 'undefined') {
 
   /** Clica a tecla do teclado virtual; cai para keydown se não achar o botão. */
   async function teclar(letra, tecladoEsperando, opts) {
+    await window.__g1Run?.checkpoint();
     const alvo = letra.toUpperCase();
     const btn = [...document.querySelectorAll('button.key')]
       .find(b => (b.textContent || '').trim().toUpperCase() === alvo);
@@ -1126,10 +1375,16 @@ if (typeof window !== 'undefined') {
     ], 'A resposta vem do próprio site — nada roda no seu PC.');
 
     window.gcPainelStatus('digitando…');
-    for (const c of r.palavra) await teclar(c, true, opts);
+    let typed = 0;
+    window.__g1Run?.progress?.(0, r.palavra.length, 'letras');
+    for (const c of r.palavra) {
+      await teclar(c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''), true, opts);
+      window.__g1Run?.progress?.(++typed, r.palavra.length, 'letras');
+    }
 
     if (opts.human !== false) await window.gcSleep(Math.round(320 / ((opts && opts.speed) || 1)));
 
+    await window.__g1Run?.checkpoint();
     window.gcPainelStatus('confirmando…');
     const ent = [...document.querySelectorAll('button.key')]
       .find(b => /enter/i.test((b.textContent || '').trim()));
@@ -1152,7 +1407,7 @@ if (typeof window !== 'undefined') {
       ] }
     ], fim.acertou ? 'Parabéns! O próximo desafio sai à meia-noite.' : 'Se não fechou, clique em Detectar de novo.');
 
-    return { ok: true, palavra: r.palavra, acertou: fim.acertou, tentativas: fim.tentativasUsadas };
+    return { ok: fim.acertou, palavra: r.palavra, acertou: fim.acertou, tentativas: fim.tentativasUsadas };
   };
 
   D.panelData = async function () {
@@ -1166,7 +1421,6 @@ if (typeof window !== 'undefined') {
   window.ditoSolve = D.solve;
   window.ditoEstado = D.estado;
 })();
-
 
 /* ---------- soletra.js ---------- */
 
@@ -1259,17 +1513,20 @@ if (typeof window !== 'undefined') {
     if (human) {
       let acc = '';
       for (const c of String(palavra)) {
+        await window.__g1Run?.checkpoint();
         window.gcTecla(inp, c);            // 1º keydown limpa o firstLoad
         acc += c;
         window.gcSetValor(inp, acc);
         await window.gcDelay(opts, 80, 190);
       }
     } else {
+      await window.__g1Run?.checkpoint();
       window.gcTecla(inp, String(palavra)[0] || 'a');
       window.gcSetValor(inp, palavra);
     }
 
     await window.gcDelay(opts, 90, 180);
+    await window.__g1Run?.checkpoint();
     window.gcTecla(inp, 'Enter');
     return true;
   };
@@ -1320,14 +1577,24 @@ if (typeof window !== 'undefined') {
     await painelLista(puz, feitas, 'começando… o jogo aceita as palavras na hora.');
 
     for (let i = 0; i < alvo.length; i++) {
+      window.__g1Run?.progress?.(i, alvo.length, 'palavras');
       const w = alvo[i];
       window.gcPainelStatus('digitando ' + (i + 1) + '/' + alvo.length + ': ' + w.word);
-      await S.digitarPalavra(w.word, opts);
-      await window.gcSleep(Math.round(420 / ((opts && opts.speed) || 1)));
-
-      // o jogo conta sozinho: se o placar subiu, a palavra foi aceita
-      const c = S.contador();
-      const agora = c ? c.achadas : placar;
+      // O placar depende da animação do site, não da velocidade escolhida.
+      let agora = placar;
+      for (let tentativa = 0; tentativa < 2 && agora === placar; tentativa++) {
+        const atual = S.contador()?.achadas ?? placar;
+        if (atual > placar) {
+          agora = atual;
+          break;
+        }
+        await S.digitarPalavra(w.word, opts);
+        for (let i = 0; i < 10 && agora === placar; i++) {
+          await window.gcSleep(100);
+          agora = S.contador()?.achadas ?? placar;
+        }
+      }
+      await window.gcSleep(230);
       if (agora > placar) {
         feitas.add(w.word); pontos += w.score; placar = agora;
       } else {
@@ -1342,7 +1609,7 @@ if (typeof window !== 'undefined') {
       (fim.total || puz.word_count) + ' · ~' + pontos + ' pts');
 
     return {
-      ok: true, game: 'soletra', letras: puz.letters,
+      ok: fim.achadas > 0 && fim.achadas === (fim.total || puz.word_count) || (alvo.length > 0 && feitas.size === alvo.length), game: 'soletra', letras: puz.letters,
       tentadas: alvo.length, confirmadas: feitas.size,
       rejeitadas: falhas.length ? falhas.join(' ') : null,
       placar: fim.achadas + '/' + (fim.total || puz.word_count),
@@ -1356,7 +1623,6 @@ if (typeof window !== 'undefined') {
   window.soletraSolve = S.solve;
   window.soletraPuzzle = S.loadPuzzle;
 })();
-
 
 /* ---------- combinado.js ---------- */
 
@@ -1379,9 +1645,8 @@ if (typeof window !== 'undefined') {
  *
  * Algumas palavras vêm com "\r" no fim (quirk do JSON) — normalizar sempre.
  *
- * PREENCHER: as palavras são <button class="cell">; basta clicar nas 4 do grupo
- * e em "Confirmar". Validado: o slot "Grupo 1" virou "G1" e o jogo avançou para
- * o "Grupo 2".
+ * PREENCHER: as palavras são <button class="cell">; selecionar os quatro grupos
+ * antes de clicar uma vez em "Confirmar". A conclusão exige a mensagem de vitória do jogo.
  */
 
 (function () {
@@ -1395,16 +1660,11 @@ if (typeof window !== 'undefined') {
   C.celulas = () => [...document.querySelectorAll('button.cell')];
   C.pronto = () => C.celulas().length >= 16;
 
-  /** Slots dos grupos: "Grupo N" (a resolver) ou "GN" (resolvido). */
-  C.slots = function () {
-    return [...document.querySelectorAll('button')]
-      .map(b => (b.textContent || '').trim())
-      .filter(t => /^(grupo\s*\d|g\d)$/i.test(t));
-  };
-
-  C.resolvidos = function () {
-    return C.slots().filter(t => /^g\d$/i.test(t)).length;
-  };
+  // Os botões G2…G4 já existem na largada. Só os cartões são respostas.
+  C.cartoes = () => [...document.querySelectorAll('div.group.group--responsive')];
+  C.resolvidos = () => C.cartoes().length;
+  const perdeu = () => /Errou!|todas as tentativas foram usadas/i.test(document.body.innerText);
+  const venceuJogo = () => !perdeu() && C.resolvidos() === 4 && /parabéns|acertou todos|completou|zerou|acertou!/i.test(document.body.innerText);
 
   C.detect = function () {
     if (!C.isPage() || !C.pronto()) return null;
@@ -1450,10 +1710,11 @@ if (typeof window !== 'undefined') {
 
   /**
    * Resolve o Combinado: clica as 4 palavras de cada grupo e confirma.
-   * opts.grupo → resolve só um grupo (0..3).
+   * O G1 não aceita a confirmação de um único grupo.
    */
   C.solve = async function (opts) {
     opts = opts || {};
+    if (opts.grupo != null) return {ok:false, erro:'O G1 exige os quatro grupos. Use Dica para ver apenas uma parte.'};
     await window.gcFecharBloqueios(4);
     if (!C.pronto()) await window.gcGarantirJogo(SLUG, C.pronto, { timeoutMs: 9000 });
     if (!C.pronto()) return { ok: false, erro: 'tabuleiro do Combinado não apareceu' };
@@ -1464,60 +1725,49 @@ if (typeof window !== 'undefined') {
 
     const grupos = C.grupos(puz);
     const feitos = new Set();
-    const detalhes = [];
-    const alvos = (opts.grupo != null) ? [Number(opts.grupo)] : [0, 1, 2, 3];
-
-    await painelGrupos(puz, feitos, 'começando…');
-
-    for (const gi of alvos) {
-      const g = grupos[gi];
-      if (!g) continue;
-      window.gcPainelStatus('grupo ' + (gi + 1) + ': ' + g.nome);
-
-      // limpa seleção anterior, se houver
-      const limpar = [...document.querySelectorAll('button')].find(b => /^\s*limpar\s*$/i.test((b.textContent || '').trim()));
-      if (limpar) { limpar.click(); await window.gcSleep(260); }
-
-      const clicadas = [];
-      for (const p of g.palavras) {
-        const cel = await acharCelula(p);
-        if (!cel) continue;
-        window.gcCliqueReal(cel);
-        clicadas.push(p);
-        await window.gcDelay(opts, 140, 330);
-      }
-      if (clicadas.length < 4) {
-        detalhes.push({ grupo: g.nome, erro: 'só achei ' + clicadas.length + '/4 na tela' });
-        continue;
-      }
-
-      await window.gcDelay(opts, 220, 420);
-      const conf = [...document.querySelectorAll('button')].find(b => /^\s*confirmar\s*$/i.test((b.textContent || '').trim()));
-      if (!conf) { detalhes.push({ grupo: g.nome, erro: 'sem botão Confirmar' }); continue; }
-      window.gcCliqueReal(conf);
-
-      // confirma pelo slot: "Grupo N" → "GN"
-      let ok = false;
-      for (let t = 0; t < 12; t++) {
-        await window.gcSleep(320);
-        if (C.resolvidos() > feitos.size) { ok = true; break; }
-      }
-      if (ok) feitos.add(gi);
-      detalhes.push({ grupo: g.nome, palavras: g.palavras, ok: ok });
-      await painelGrupos(puz, feitos, ok ? 'grupo "' + g.nome + '" aceito' : 'grupo "' + g.nome + '" não confirmou');
-      await window.gcDelay(opts, 320, 620);
+    await window.__g1Run?.checkpoint();
+    const selecionadas = () => C.celulas().filter(el => el.classList.contains('cell--selected')).length;
+    const falha = erro => ({ok:false, game:'combinado', erro, gruposResolvidos:C.resolvidos()});
+    if (selecionadas() || C.resolvidos()) return falha('Há uma seleção em andamento. Limpe a seleção antes de resolver.');
+    const palavras = grupos.flatMap(g => g.palavras);
+    if (grupos.length !== 4 || palavras.length !== 16 || new Set(palavras.map(window.gcNorm)).size !== 16 ||
+        !palavras.every(p => C.celulas().some(c => window.gcNorm(c.textContent) === window.gcNorm(p)))) {
+      return falha('O tabuleiro não confere com as palavras do dia.');
     }
-
-    const tela = document.body.innerText.replace(/\s+/g, ' ');
-    const venceu = /parabéns|acertou todos|completou|zerou/i.test(tela);
-    await painelGrupos(puz, feitos,
-      'Grupos: ' + C.resolvidos() + '/4' + (venceu ? ' · jogo concluído!' : ''));
-
-    return {
-      ok: feitos.size > 0, game: 'combinado',
-      gruposResolvidos: C.resolvidos(), tentados: alvos.length,
-      detalhes: detalhes, venceu: venceu
-    };
+    const tutorial = document.querySelector('button.button-tutorial');
+    if (tutorial && tutorial.innerText.trim() === 'Jogar') {
+      tutorial.click();
+      await window.gcSleep(500);
+    }
+    // O G1 separa os grupos pela ordem de seleção. Só existe uma submissão.
+    let n = 0;
+    for (const g of grupos) {
+      await painelGrupos(puz, feitos, 'Selecionando: ' + g.nome);
+      for (const p of g.palavras) {
+        await window.__g1Run?.checkpoint();
+        const cel = await acharCelula(p);
+        if (!cel || cel.disabled || selecionadas() !== n) return falha('A seleção mudou durante a partida.');
+        cel.click();
+        n++;
+        window.__g1Run?.progress?.(n, 16, 'palavras');
+        await window.gcDelay(opts, 140, 330);
+        await window.gcSleep(n % 4 === 0 ? 500 : 100);
+      }
+    }
+    await window.__g1Run?.checkpoint();
+    const conf = [...document.querySelectorAll('button')].find(b => /^confirmar$/i.test(b.textContent.trim()));
+    if (selecionadas() !== 16 || !conf || conf.disabled) return falha('Seleção incompleta. Nada foi confirmado.');
+    conf.click();
+    // Os cartões aparecem em sequência e também são revelados em caso de derrota.
+    for (let t = 0; t < 80; t++) {
+      await window.__g1Run?.checkpoint();
+      if (perdeu() || venceuJogo()) break;
+      await window.gcSleep(250);
+    }
+    const venceu = venceuJogo();
+    if (venceu) grupos.forEach((_,i) => feitos.add(i));
+    await painelGrupos(puz, feitos, venceu ? 'Jogo concluído!' : 'Vitória não confirmada. Confira a tela.');
+    return {ok:venceu, game:'combinado', gruposResolvidos:feitos.size, tentados:4, venceu};
   };
 
   window.__g1Combinado = C;
@@ -1526,7 +1776,6 @@ if (typeof window !== 'undefined') {
   window.combinadoSolve = C.solve;
   window.combinadoPuzzle = C.loadPuzzle;
 })();
-
 
 /* ---------- labirinto.js ---------- */
 
@@ -1685,20 +1934,29 @@ if (typeof window !== 'undefined') {
       clientX: pt.x, clientY: pt.y, button: 0, buttons: buttons
     });
 
-    cv.dispatchEvent(mk('mousedown', p.casas[0], 1));
-    await window.gcSleep(120);
-    for (let i = 1; i < p.casas.length; i++) {
-      const a = p.casas[i - 1], b = p.casas[i];
-      for (let s = 1; s <= (opts.fast ? 1 : 5); s++) {
-        cv.dispatchEvent(mk('mousemove', {
-          x: Math.round(a.x + (b.x - a.x) * s / 5),
-          y: Math.round(a.y + (b.y - a.y) * s / 5)
-        }, 1));
-        if (!opts.fast) await window.gcSleep(22);
+    await window.__g1Run?.checkpoint();
+    let pos = p.casas[0];
+    cv.dispatchEvent(mk('mousedown', pos, 1));
+    try {
+      await window.gcSleep(120);
+      const steps = opts.fast ? 1 : 5;
+      for (let i = 1; i < p.casas.length; i++) {
+        const a = p.casas[i - 1], b = p.casas[i];
+        for (let s = 1; s <= steps; s++) {
+          await window.__g1Run?.checkpoint();
+          pos = {
+            x: Math.round(a.x + (b.x - a.x) * s / steps),
+            y: Math.round(a.y + (b.y - a.y) * s / steps)
+          };
+          cv.dispatchEvent(mk('mousemove', pos, 1));
+          window.__g1Run?.progress?.((i - 1) * steps + s, (p.casas.length - 1) * steps, 'passos');
+          if (!opts.fast) await window.gcSleep(22 / (opts.speed || 1));
+        }
       }
+      await window.gcSleep(150);
+    } finally {
+      cv.dispatchEvent(mk('mouseup', pos, 0));
     }
-    await window.gcSleep(150);
-    cv.dispatchEvent(mk('mouseup', p.casas[p.casas.length - 1], 0));
     await window.gcSleep(1400);
 
     const depois = L.display();
@@ -1708,7 +1966,7 @@ if (typeof window !== 'undefined') {
     await L.painel(progresso ? 'traço aplicado — confira a tela' : 'o jogo não aceitou o traço sintético');
 
     return {
-      ok: progresso, game: 'labirinto', word: p.word, clue: p.clue,
+      ok: completo, game: 'labirinto', word: p.word, clue: p.clue,
       display: depois, completo: completo,
       precisaCdp: !progresso,        // ← o popup decide usar chrome.debugger
       plano: p
@@ -1722,7 +1980,6 @@ if (typeof window !== 'undefined') {
   window.labirintoPlano = L.plano;
   window.labirintoPainel = L.painel;
 })();
-
 
 /* ---------- revelar.js ---------- */
 
@@ -1913,6 +2170,7 @@ if (typeof window !== 'undefined') {
       let ultimo = -1;
       while (!parar) {
         await sleep(1500);
+        if (parar) break;
         const c = achadas();
         if (c !== ultimo) { ultimo = c; desenhar(); }
       }
@@ -2117,6 +2375,7 @@ if (typeof window !== 'undefined') {
    * `gd` é a detecção do content.js (pode vir nulo e é re-detectada aqui).
    */
   R.revelar = async function (gd, opts) {
+    R.limparTudo(true);
     await window.gcFecharBloqueios(5);
     const g = gd || (window.__g1Helper ? await window.__g1Helper.detectGridWithRetry(6000) : null);
     if (!g) return { ok: false, erro: 'nenhum jogo detectado' };
@@ -2142,9 +2401,96 @@ if (typeof window !== 'undefined') {
 
   /** Remove todas as marcas (modo assistido) e, se pedido, o painel. */
   R.limparTudo = function (fecharPainel) {
+    document.getElementById('__g1_hint')?.remove();
+    window.wsClear?.();
     if (R._soletraParar) R._soletraParar();
     limpar(document);
     if (fecharPainel && typeof window.gcPainelFechar === 'function') window.gcPainelFechar();
+    return { ok: true };
+  };
+
+  // Uma dica por vez. Nunca envie a lista completa ao popup.
+  async function hints(g) {
+    const at = (row, col) => `Linha ${row} · Coluna ${col}`;
+    switch (g.strategy) {
+      case 'dito': {
+        const answer = await window.__g1Dito.palavraDeHoje();
+        if (answer.erro) throw Error(answer.erro);
+        return Array.from(answer.palavra, (letter, i) => [`Letra ${i + 1}`, letter]);
+      }
+      case 'soletra': {
+        const puzzle = await window.__g1Soletra.loadPuzzle();
+        return puzzle.word_list.map(w => [w.pangram ? 'Pangrama' : 'Palavra', w.word]);
+      }
+      case 'combinado': {
+        const game = window.__g1Combinado;
+        const groups = game.grupos(await game.loadPuzzle());
+        return groups.flatMap((group, i) => group.palavras.map(word => [`Grupo ${i + 1}`, word]));
+      }
+      case 'labirinto': {
+        const game = window.__g1Labirinto;
+        const puzzle = await game.loadPuzzle();
+        return Array.from(game.direcoes(puzzle.solution_path), (arrow, i) => [`Passo ${i + 1}`, arrow]);
+      }
+      case 'wordsearch': {
+        const found = [...document.querySelectorAll('.suggestion.matched')].map(s => window.gcNorm(s.textContent));
+        return window.wsSolve(await window.wsLoadPuzzle())
+          .filter(w => !found.includes(window.gcNorm(w.palavra)))
+          .map(w => [at(w.casas[0][1] + 1, w.casas[0][0] + 1), w.palavra]);
+      }
+      case 'crossword': {
+        const { sol } = await window.cwLoadAnswer();
+        return g.cells.filter(c => !c.valor && sol[`${c.col},${c.row}`])
+          .map(c => [at(c.row + 1, c.col + 1), sol[`${c.col},${c.row}`]]);
+      }
+      default: {
+        const grid = window.__g1Helper.solutionFor(g);
+        if (!grid) throw Error('Confira os números preenchidos.');
+        return g.cells.filter(c => !c.given && c.value === 0)
+          .map(c => [at(c.row, c.col), grid[c.row - 1][c.col - 1]]);
+      }
+    }
+  }
+
+  window.g1Hint = async function (g) {
+    if (!g) return { ok: false, erro: 'Abra a partida antes de pedir uma dica.' };
+    const items = await hints(g);
+    R.limparTudo(true);
+    if (!items.length) return { ok: false, erro: 'Não há mais dicas disponíveis.' };
+    const host = document.createElement('div');
+    host.id = '__g1_hint';
+    host.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483647';
+    const root = host.attachShadow({mode:'open'});
+    const box = document.createElement('section');
+    box.style.cssText = 'background:#171923;color:#e9ebf2;font:14px system-ui;border-radius:16px;padding:14px;width:min(244px,calc(100vw - 54px));box-shadow:0 4px 20px #0004';
+    root.append(box);
+    window.g1Dock?.(host, box, 'Dicas');
+    const label = document.createElement('div');
+    label.style.color = '#b6c1cf';
+    const value = document.createElement('strong');
+    value.style.cssText = 'display:block;color:#4ecdc4;font-size:25px;margin:6px 0 12px;overflow-wrap:anywhere';
+    value.setAttribute('aria-live','polite');
+    const next = document.createElement('button');
+    const close = document.createElement('button');
+    for (const btn of [next,close]) {
+      btn.style.cssText = 'font:600 14px system-ui;color:white;background:#34394c;padding:10px;border:0;border-radius:8px;margin-right:6px;cursor:pointer';
+    }
+    close.textContent = 'Fechar';
+    close.onclick = () => host.remove();
+    let index = 0;
+    function show() {
+      const [title, answer] = items[index++];
+      window.g1History?.add(g.strategy, 'hint');
+      label.textContent = `${title}  ·  ${index}/${items.length}`;
+      value.textContent = answer;
+      next.disabled = index === items.length;
+      next.textContent = next.disabled ? 'Última dica' : 'Próxima dica';
+      next.style.opacity = next.disabled ? '.65' : '1';
+    }
+    next.onclick = show;
+    box.append(label, value, next, close);
+    document.body.append(host);
+    show();
     return { ok: true };
   };
 
@@ -2191,7 +2537,7 @@ if (typeof window !== 'undefined') {
 
   function diagnosePage() {
     const d = {
-      url: location.href,
+      url: location.origin,
       site: 'unknown',
       cells: 0,
       startButtons: 0,
@@ -2295,7 +2641,8 @@ if (typeof window !== 'undefined') {
         click: cell.querySelector('.cell-btn') || cell.querySelector('BUTTON') || cell
       });
     }
-    if (out.length !== 81) return null;
+    // A tela “Como jogar” monta uma grade vazia antes das pistas.
+    if (out.length !== 81 || !out.some(cell => cell.given)) return null;
     return { strategy: 'g1', cells: out };
   }
 
@@ -2478,6 +2825,9 @@ if (typeof window !== 'undefined') {
 
   /** Aguarda o tabuleiro existir (o board pode demorar a renderizar). */
   async function detectGridWithRetry(timeoutMs = 8000) {
+    if (location.pathname.startsWith('/jogos/sudoku') && document.querySelectorAll('div.cell').length === 81 && !detectG1()) {
+      document.querySelector('button.drawer-close-icon')?.click();
+    }
     // Palavras cruzadas: antes de tudo, garante que o jogo está ABERTO
     // (dispensa o modal de login e clica em "Iniciar" — sem isso `g.cell` = 0)
     if (typeof cwEnsureGame === 'function' && typeof cwIsPage === 'function' && cwIsPage()) {
@@ -2599,6 +2949,7 @@ if (typeof window !== 'undefined') {
   async function fillCellG1(cell, value, delay) {
     cell.click.click();
     await sleep(delay);
+    await checkpoint();
     for (const k of document.querySelectorAll('.btn-key')) {
       if ((k.innerText || '').trim() === String(value)) {
         k.click();
@@ -2721,6 +3072,8 @@ if (typeof window !== 'undefined') {
     const human = opts.human !== false;
     const speed = opts.speed || 1;
     const filled = [];
+    const total = gd.cells.filter(c => !c.given && c.value === 0).length;
+    progress(0, total, 'casas');
     for (const cell of gd.cells) {
       if (cell.given) continue;                       // não mexe em célula fixa
       const want = solution[cell.row - 1][cell.col - 1];
@@ -2728,6 +3081,7 @@ if (typeof window !== 'undefined') {
       if (cell.value === want) continue;              // já está correto
       if (cell.value !== 0) continue;                 // não sobrescreve chute existente
 
+      await checkpoint();
       // modo humanizado: pausa variável, como quem pensa antes de digitar
       const d = human ? Math.round((220 + Math.random() * 320) / speed) : Math.round(70 / speed);
 
@@ -2738,6 +3092,7 @@ if (typeof window !== 'undefined') {
       else { cell.click.click(); ok = true; await sleep(d); }
 
       if (ok) filled.push({ row: cell.row, col: cell.col, value: want });
+      progress(filled.length, total, 'casas');
 
       // a cada ~12 células, uma pausa maior (quem joga de verdade para e olha)
       if (human && filled.length && filled.length % 12 === 0) {
@@ -2754,10 +3109,11 @@ if (typeof window !== 'undefined') {
   async function actionDetect() {
     await ensureNotPaused();          // o G1 pausa ao perder foco (popup) e esconde/renderiza o board
     await sleep(300);
-    const diag = diagnosePage();
     const gd = await detectGridWithRetry(6000);
+    const diag = diagnosePage();
     detected = gd;
     if (!gd) return { found: false, diag };
+    diag.issues = diag.issues.filter(issue => issue !== 'G1_BOARD_NOT_STARTED');
     // Jogos de palavra/canvas (dito, soletra, combinado, labirinto): não existe
     // grade 9x9 — o popup mostra o resumo do módulo e o painel na página.
     if (JOGOS_MODULO.indexOf(gd.strategy) !== -1) {
@@ -2771,6 +3127,9 @@ if (typeof window !== 'undefined') {
                celulas: gd.celulas, palavras: (gd.palavras || null), filled: 0, empty: 0, diag };
     }
 
+    if (gd.strategy === 'crossword') {
+      return {found:true, strategy:gd.strategy, filled:gd.preenchidas, empty:gd.vazias, diag};
+    }
     const { filled, empty } = extractGrid(gd);
     return { found: true, strategy: gd.strategy, filled, empty, diag };
   }
@@ -2847,7 +3206,8 @@ if (typeof window !== 'undefined') {
       const fn = mods[gd.strategy];
       if (!fn) return { success: false, strategy: gd.strategy, reason: 'modulo-ausente' };
       const r = await fn(o);
-      return Object.assign({ success: !!r.ok, strategy: gd.strategy, game: gd.strategy }, r);
+      return Object.assign({ success: !!r.ok, strategy: gd.strategy, game: gd.strategy },
+        !r.ok && !r.erro ? { reason: 'O jogo não confirmou a conclusão' } : {}, r);
     } catch (e) {
       return { success: false, strategy: gd.strategy, reason: String(e && e.message || e) };
     }
@@ -2857,6 +3217,12 @@ if (typeof window !== 'undefined') {
    * MODO ASSISTIDO: mostra a solução na página sem jogar. Quem preenche é o
    * usuário — nada é digitado, nada é submetido (ver revelar.js).
    */
+  async function hint() {
+    if (activeRun) return { ok:false, erro:'Uma resolução está em andamento.' };
+    try { return await window.g1Hint(detectGrid()); }
+    catch (e) { return { ok:false, erro:e.message }; }
+  }
+
   async function actionRevelar(opts) {
     if (typeof revelarJogo !== 'function') {
       return { success: false, reason: 'modulo-assistido-ausente' };
@@ -2868,31 +3234,214 @@ if (typeof window !== 'undefined') {
     return Object.assign({ success: !!r.ok, strategy: gd.strategy, modo: 'assistido' }, r);
   }
 
-  async function actionFill(solution, opts) {
-    const gd = detected || await detectGridWithRetry(4000);
+  // Uma execução por aba. O popup pode fechar sem interromper o controle.
+  let activeRun = null;
+  function startRun(remote = false) {
+    if (activeRun) return null;
+    window.revelarLimpar?.(true);
+    const bar = document.createElement('div');
+    bar.id = '__g1_run';
+    bar.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483647';
+    const root = bar.attachShadow({ mode: 'open' });
+    const group = document.createElement('div');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Controle da resolução');
+    const panel = document.createElement('section');
+    panel.style.cssText = 'background:#171923;color:#e9ebf2;padding:14px;width:min(270px,calc(100vw - 54px));border:1px solid #353949;border-radius:16px;box-shadow:0 5px 20px #0004;font:14px system-ui;font-variant-numeric:tabular-nums';
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;justify-content:space-between;gap:8px';
+    const title = document.createElement('b');
+    const percent = document.createElement('b');
+    percent.style.color = '#4ecdc4';
+    header.append(title, percent);
+    const meter = document.createElement('progress');
+    meter.setAttribute('aria-label','Progresso da resolução');
+    meter.style.cssText = 'display:block;width:100%;height:12px;margin:7px 0;accent-color:#4ecdc4';
+    const info = document.createElement('div');
+    info.style.cssText = 'color:#b6c1cf;margin-bottom:12px;font-size:13px';
+    group.style.cssText = 'display:flex;gap:8px';
+    panel.append(header, meter, info, group);
+    root.append(panel);
+    window.g1Dock?.(bar, panel, 'Partida');
+    const compact = document.createElement('button');
+    compact.type = 'button';
+    compact.style.cssText = 'cursor:pointer;font:600 12px system-ui;color:#83efd4;border:none;background:none;padding:4px 6px';
+    const grip = root.querySelector('[data-grip]');
+    if (grip) grip.after(compact);
+    else header.append(compact);
+    function compactMode(on) {
+      compact.textContent = on ? 'Expandir' : 'Compacto';
+      compact.setAttribute('aria-label',on ? 'Expandir painel' : 'Modo compacto');
+      compact.setAttribute('aria-pressed',String(on));
+      info.hidden = on;
+      meter.style.display = on ? 'none' : 'block';
+      panel.style.padding = on ? '7px' : '14px';
+      panel.style.width = `min(${on ? 236 : 270}px,calc(100vw - 54px))`;
+      header.style.marginBottom = on ? '5px' : '0';
+      if (bar.isConnected) {
+        const rect = bar.getBoundingClientRect();
+        if (rect.bottom > innerHeight) bar.style.top = Math.max(0,innerHeight-rect.height)+'px';
+        if (rect.right > innerWidth) bar.style.left = Math.max(0,innerWidth-rect.width)+'px';
+      }
+    }
+    compact.onclick = () => compactMode(!info.hidden);
+    compactMode(false);
+
+    function button(label, key, color, handler) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = label;
+      el.title = 'Alt+Shift+' + key;
+      el.style.cssText = 'font:600 14px system-ui;border:0;border-radius:9px;min-height:38px;padding:0 14px;cursor:pointer;color:white;background:' + color;
+      el.style.flex = '1';
+      el.onmousedown = e => e.preventDefault(); // não tirar o foco do jogo
+      el.onclick = handler;
+      group.append(el);
+      return el;
+    }
+    const state = { id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'), remote, cancelled: false };
+    let resume, pausedAt, started, last = 0;
+    const begin = performance.now();
+    let paused = 0;
+    state.elapsed = () => (pausedAt ?? performance.now()) - begin - paused;
+    function render() {
+      title.textContent = state.cancelled ? 'Cancelando…' : resume ? 'Pausado' : 'Resolvendo';
+      if (!started) info.textContent = 'Preparando a partida…';
+    }
+    state.update = (done, total, unit) => {
+      if (!(total > 0) || done < 0 || done > total || state.cancelled) return;
+      if (started == null || total !== meter.max || done < last) started = performance.now();
+      last = done;
+      meter.max = total;
+      meter.value = done;
+      percent.textContent = Math.floor(100 * done / total) + '%';
+      const eta = Math.ceil(((pausedAt ?? performance.now()) - started) * (total - done) / (1000 * done));
+      const time = eta >= 60 ? `${Math.floor(eta / 60)}min ${eta % 60}s` : `${eta}s`;
+      info.textContent = `${done}/${total} ${unit} · ` + (!done ? 'Estimando…' : done === total ? 'Conferindo…' : `~${time} restantes`);
+    };
+    render();
+    function toggle() {
+      if (state.cancelled) return;
+      if (resume) {
+        resume();
+        resume = null;
+        paused += performance.now() - pausedAt;
+        if (started != null) started += performance.now() - pausedAt;
+        pausedAt = null;
+        state.wait = null;
+        pause.textContent = 'Pausar';
+      } else {
+        pausedAt = performance.now();
+        state.wait = new Promise(resolve => { resume = resolve; });
+        pause.textContent = 'Continuar';
+      }
+      render();
+    }
+    function cancel() {
+      state.cancelled = true;
+      resume?.();
+      pause.disabled = stop.disabled = true;
+      render();
+    }
+    function shortcut(e) {
+      if (!e.altKey || !e.shiftKey || !['KeyP', 'KeyC'].includes(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) e.code === 'KeyP' ? toggle() : cancel();
+    }
+    const pause = button('Pausar', 'P', '#17655e', toggle);
+    const stop = button('Cancelar', 'C', '#522837', cancel);
+    document.body.append(bar);
+    window.addEventListener('keydown', shortcut, true);
+    state.close = () => {
+      resume?.();
+      window.removeEventListener('keydown', shortcut, true);
+      bar.remove();
+      activeRun = null;
+    };
+    activeRun = state;
+    return state;
+  }
+
+  async function checkpoint() {
+    const state = activeRun;
+    if (!state) return;
+    while (state.wait && !state.cancelled && state === activeRun) await state.wait;
+    if (state.cancelled || state !== activeRun) throw new Error('Cancelado');
+  }
+  function progress(done, total, unit) { activeRun?.update(done, total, unit); }
+  window.__g1Run = { checkpoint, progress };
+
+  async function controlled(task) {
+    const state = startRun();
+    if (!state) return { success: false, reason: 'busy' };
+    let result;
+    try {
+      result = await task();
+      if (!state.cancelled) return result;
+    } catch (e) {
+      if (!state.cancelled) throw e;
+    } finally {
+      state.close();
+      if (!result?.precisaCdp && !result?.jaResolvido) {
+        const game = result?.strategy || detected?.strategy;
+        const partial = result?.errors?.length || result?.acertou === false ||
+          (game === 'soletra' && result?.confirmadas < result?.tentadas) ||
+          (game === 'combinado' && result?.gruposResolvidos < 4) ||
+          (result?.totalEmpty != null && result.filled < result.totalEmpty);
+        const kind = state.cancelled ? 'cancel' : !result?.success ? 'error' : partial ? 'partial' : 'done';
+        if (kind !== 'done' || result.filled !== 0) await window.g1History?.add(game, kind, state.elapsed());
+      }
+    }
+    return { success: false, cancelled: true, reason: 'Cancelado' };
+  }
+
+  const actionFill = (solution, opts) => controlled(() => fillGame(solution, opts));
+  const actionAuto = opts => controlled(() => autoGame(opts));
+
+  async function playWordsearch(opts) {
+    try {
+      const puzzle = await wsLoadPuzzle();
+      const palavras = wsSolve(puzzle);
+      if (palavras.length !== puzzle.suggestions.length) {
+        return { success: false, reason: 'Gabarito incompleto. Nenhuma seleção iniciada.' };
+      }
+      await checkpoint();
+      if (!palavras.length) return { success: false, reason: 'Nenhuma palavra encontrada' };
+      const res = await window.wsPlay(palavras, opts || {});
+      const success = !!res.ok && res.marcadas === palavras.length;
+      return {
+        success, strategy: 'wordsearch', palavras: palavras.length,
+        confirmadas: res.marcadas, lista: palavras.map(w => w.palavra),
+        reason: success ? undefined : res.erro || 'Nem todas as palavras foram confirmadas'
+      };
+    } catch (e) {
+      return { success: false, strategy: 'wordsearch', reason: String(e.message || e) };
+    }
+  }
+
+  function confirmGrid(gd, solution, count, total) {
+    let filled = count;
+    if (gd.strategy === 'g1') {
+      const current = detectG1();
+      const accepted = new Set(current?.cells.filter(cell =>
+        cell.value === solution[cell.row - 1][cell.col - 1]
+      ).map(cell => `${cell.row}:${cell.col}`));
+      filled = gd.cells.filter(c => !c.value && accepted.has(`${c.row}:${c.col}`)).length;
+      if (accepted.size !== 81) return {success:false, strategy:gd.strategy, filled, totalEmpty:total, reason:'Grade não confirmada pelo jogo'};
+    }
+    return {success:filled === total, filled, strategy:gd.strategy, totalEmpty:total};
+  }
+
+  async function fillGame(solution, opts) {
+    const gd = await detectGridWithRetry(4000);
     if (!gd) return { success: false, reason: 'no-grid', diag: diagnosePage() };
     detected = gd;
 
     const porModulo = await resolverJogo(gd, opts);
     if (porModulo) return porModulo;
 
-    // Caça-Palavras: destaca as respostas na grade (o jogador marca com o mouse).
-    // O componente é Svelte 5 com event delegation — eventos sintéticos não
-    // acionam a seleção do jogo (ver docs/REFERENCIA.md §8).
-    if (gd.strategy === 'wordsearch') {
-      try {
-        const puz = await wsLoadPuzzle();
-        const palavras = wsSolve(puz);
-        const res = await wsHighlight(palavras, opts || {});
-        return {
-          success: !!res.ok, strategy: 'wordsearch', palavras: palavras.length,
-          marcadas: res.marcadas, faltou: (res.faltou || []).length,
-          lista: palavras.map(w => w.palavra + ' (' + w.direcao + ', ' + w.casas.length + ')')
-        };
-      } catch (e) {
-        return { success: false, reason: 'wordsearch-json: ' + String(e.message || e) };
-      }
-    }
+    if (gd.strategy === 'wordsearch') return playWordsearch(opts);
 
     // Palavras cruzadas: preenche com o gabarito do JSON (aqui eventos sintéticos bastam)
     if (gd.strategy === 'crossword') {
@@ -2911,10 +3460,10 @@ if (typeof window !== 'undefined') {
     }
     await ensureNotPaused();
     const done = await fillCells(gd, solution, opts || {});
-    return { success: true, filled: done.length, strategy: gd.strategy };
+    return confirmGrid(gd, solution, done.length, extractGrid(gd).empty);
   }
 
-  async function actionAuto(opts) {
+  async function autoGame(opts) {
     const gd = await detectGridWithRetry(6000);
     if (!gd) return { success: false, reason: 'no-grid-detected', diag: diagnosePage() };
     detected = gd;
@@ -2922,20 +3471,7 @@ if (typeof window !== 'undefined') {
     const porModulo = await resolverJogo(gd, opts);
     if (porModulo) return porModulo;
 
-    if (gd.strategy === 'wordsearch') {
-      try {
-        const puz = await wsLoadPuzzle();
-        const palavras = wsSolve(puz);
-        const res = await wsHighlight(palavras, opts || {});
-        return {
-          success: !!res.ok, strategy: 'wordsearch', filled: 0, totalEmpty: 0,
-          palavras: palavras.length, marcadas: res.marcadas,
-          lista: palavras.map(w => w.palavra)
-        };
-      } catch (e) {
-        return { success: false, reason: 'wordsearch-json: ' + String(e.message || e) };
-      }
-    }
+    if (gd.strategy === 'wordsearch') return playWordsearch(opts);
 
     if (gd.strategy === 'crossword') {
       try {
@@ -2955,10 +3491,7 @@ if (typeof window !== 'undefined') {
     if (!solution) return { success: false, reason: 'unsolvable', grid, filled, empty };
 
     const done = await fillCells(gd, solution, opts || {});
-    return {
-      success: true, filled: done.length, strategy: gd.strategy,
-      fromSite: !!gd.knownSolution, totalEmpty: empty
-    };
+    return { ...confirmGrid(gd, solution, done.length, empty), fromSite: !!gd.knownSolution };
   }
 
   const onMessage = (msg, sender, sendResponse) => {
@@ -2969,6 +3502,25 @@ if (typeof window !== 'undefined') {
 
     const run = async () => {
       try {
+        if (A === 'run-start') {
+          const state = startRun(true);
+          return state ? { ok: true, id: state.id } : { ok: false, error: 'busy' };
+        }
+        if (A === 'run-check' || A === 'run-end') {
+          if (!activeRun?.remote || activeRun.id !== msg.id) return { ok: false };
+          if (A === 'run-end') {
+            const state = activeRun;
+            state.close();
+            await window.g1History?.add(detected?.strategy, state.cancelled ? 'cancel' : msg.success ? 'done' : 'error', state.elapsed());
+          }
+          else {
+            if (msg.progress) progress(msg.progress.done, msg.progress.total, msg.progress.unit);
+            try { await checkpoint(); }
+            catch { return { ok: false, cancelled: true }; }
+          }
+          return { ok: true };
+        }
+        if (A === 'hint') return await hint();
         if (A === 'diagnose') return { diag: diagnosePage() };
         if (A === 'detect') return await actionDetect();
         if (A === 'extract') return await actionExtract();
@@ -3003,16 +3555,130 @@ if (typeof window !== 'undefined') {
     window.__g1Helper = {
       diagnosePage, detectGrid, detectGridWithRetry, extractGrid, solutionFor,
       fillCells, actionDetect, actionExtract, actionSolve, actionAuto, actionFill,
-      actionRevelar, resolverJogo, JOGOS_MODULO
+      hint, actionRevelar, resolverJogo, JOGOS_MODULO
     };
   }
 
-  log('content script carregado em', location.href);
-})();
 
+})();
 
 /* ---------- userscript/ui.js (exclusivo do userscript) ---------- */
 
+// Órbita e Atalho compartilham a mesma marcação e os mesmos comandos.
+(() => {
+  const paths = {
+    gear:'M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    play:'M6 3l14 9-14 9Z', history:'M4 20v-6m7 6V4m7 16V9',
+    games:'M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 3h7v7h-7z',
+    hint:'M9 18h6m-5 3h4M8 15c0-3-3-3-3-7a7 7 0 0 1 14 0c0 4-3 4-3 7Z',
+    reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7', arrow:'M20 12H4m7-7-7 7 7 7',
+    g1:'M3 3h18v18H3zM9 3v18m6-18v18M3 9h18M3 15h18',
+    'sudoku.com':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-7 9 0 18 7-9 0-18',
+    dito:'M4 20 11 4h2l7 16M7 14h10',
+    soletra:'M12 2l9 5v10l-9 5-9-5V7zM12 7l4 3v4l-4 3-4-3v-4z',
+    combinado:'M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7zM10 7h4m-4 10h4',
+    labirinto:'M3 8V3h18v18H3v-9h6v4h7V8H8m0 0 2-2M8 8l2 2',
+    crossword:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6zM9 9h6v6H9z',
+    wordsearch:'M16 16l6 6M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M7 13l3-6 3 6m-5-2h4'
+  };
+  function icon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns,'svg');
+    const path = document.createElementNS(ns,'path');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    svg.classList.add('symbol');
+    path.setAttribute('d',paths[name] || paths.games);
+    svg.append(path);
+    return svg;
+  }
+  function mount(root, read, write) {
+    const find = selector => root.querySelector(selector);
+    const all = selector => root.querySelectorAll(selector);
+    for (const b of all('[data-icon]')) {
+      if (b.closest('nav')) {
+        b.title = b.textContent;
+        b.setAttribute('aria-label',b.title);
+        const label = document.createElement('span');
+        label.textContent = b.title;
+        b.replaceChildren(label);
+      }
+      b.prepend(icon(b.dataset.icon));
+    }
+    const tempo = find('.tempo');
+    const updateTempo = () => {
+      tempo.hidden = !find('[data-acao=automatico]') ||
+        (root.dataset.layout !== 'compact' && !find('[data-acao=automatico].on'));
+    };
+    const scheme = matchMedia('(prefers-color-scheme: light)');
+    const theme = find('[data-pref=theme]');
+    const layout = find('[data-pref=layout]');
+    const reduced = find('[data-pref=reduce]');
+    function paint() {
+      root.dataset.theme = theme.value === 'system' ? (scheme.matches ? 'light':'dark') : theme.value;
+      root.dataset.layout = layout.value;
+      root.dataset.reduce = String(reduced.checked);
+      updateTempo();
+    }
+    read(data => {
+      if (['light','dark','system'].includes(data?.theme)) theme.value = data.theme;
+      if (data?.layout === 'compact') layout.value = data.layout;
+      reduced.checked = !!data?.reduce;
+      paint();
+    });
+    scheme.addEventListener('change',paint);
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    function stopMotion() {
+      if (motion.matches || reduced.checked) {
+        root.getAnimations({subtree:true}).forEach(animation => animation.cancel());
+      }
+    }
+    motion.addEventListener('change', stopMotion);
+    for (const field of all('[data-pref]')) field.onchange = () => {
+      paint();
+      stopMotion();
+      write({theme:theme.value, layout:layout.value, reduce:reduced.checked});
+    };
+    const back = () => { const play = find('[data-view=play]'); play.click(); play.focus(); };
+    find('.back').onclick = back;
+    root.addEventListener('keydown',e => {
+      if (e.key === 'Escape' && find('[data-view=play]').getAttribute('aria-pressed') !== 'true') {
+        e.preventDefault(); back();
+      }
+    });
+    const sync = () => {
+      updateTempo();
+      for (const b of all('.seg button')) b.setAttribute('aria-pressed',String(b.classList.contains('on')));
+    };
+    new MutationObserver(sync).observe(root,{attributes:true,subtree:true,attributeFilter:['class']});
+    sync();
+    for (const b of all('[data-quick]')) b.onclick = () => {
+      if (b.dataset.quick === 'hint') return find('.hint').click();
+      find(b.dataset.quick === 'solve' ? '[data-acao=automatico]' : '[data-acao=assistido]').click();
+      find('.principal').click();
+    };
+    return (game, res) => {
+      for (const b of all('[data-quick]')) b.disabled = !game || (b.dataset.quick === 'show' && !game.ver);
+      find('.hint').disabled = !game;
+      const dial = find('.dial'), track = find('.track');
+      const sudoku = ['g1','sudoku.com','inputs','table'].includes(game?.id);
+      const info = res?.info;
+      let [n,total] = sudoku ? [res.filled,res.filled+res.empty] : game?.id === 'soletra' ? [info?.achadas,info?.total] : game?.id === 'combinado' ? [info?.gruposResolvidos,4] : [];
+      const valid = Number.isFinite(n) && Number.isFinite(total) && total>0 && n>=0 && n<=total;
+      const ratio = valid ? Math.round(n*100/total)+'%' : '';
+      root.style.setProperty('--ratio',ratio || '0%');
+      track.hidden = !valid;
+      dial.classList.toggle('measured',valid);
+      const inner = document.createElement('span');
+      inner.append(valid ? ratio : icon(game?.id));
+      dial.replaceChildren(inner);
+    };
+  }
+  window.g1Menu = {mount,icon};
+})();
+
+const menuTemplate = "\n    <header class=\"brandbar\">\n      <span class=\"brandmark\" aria-hidden=\"true\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"128\" height=\"128\"><rect width=\"64\" height=\"64\" rx=\"16\" fill=\"#171b30\"/><g fill=\"#83efd4\"><rect x=\"10\" y=\"10\" width=\"19\" height=\"19\" rx=\"5\"/><rect x=\"10\" y=\"35\" width=\"19\" height=\"19\" rx=\"5\"/><rect x=\"35\" y=\"35\" width=\"19\" height=\"19\" rx=\"5\"/></g><path d=\"M45 6 58 19 45 32 32 19Z\" fill=\"#bbaaff\"/></svg></span>\n      <strong>G1 Games Helper</strong>\n      <button data-view=\"settings\" aria-label=\"Configurações\" title=\"Configurações\" data-icon=\"gear\"></button>\n    <button id=\"__g1u_fechar\" aria-label=\"Fechar menu\">✕</button></header>\n    <div class=\"workspace\">\n      <nav aria-label=\"Menu\">\n        <button data-view=\"play\" data-icon=\"play\" aria-pressed=\"true\">Partida</button>\n        <button data-view=\"history\" data-icon=\"history\" aria-pressed=\"false\">Histórico</button>\n        <button data-view=\"games\" data-icon=\"games\" aria-pressed=\"false\">Jogos</button>\n      </nav>\n      <main id=\"__g1u_play\">\n        <section id=\"__g1u_hero\" class=\"hero\">\n          <div class=\"heading\">\n            <div class=\"status\"><span class=\"pt\" id=\"__g1u_ponto\"></span><span id=\"__g1u_sub\" role=\"status\">Detectando…</span></div>\n            <b id=\"__g1u_jogo\">—</b><span id=\"__g1u_badge\" hidden></span>\n            <div id=\"__g1u_info\" class=\"info\"></div>\n          </div>\n          <div class=\"dial\"></div>\n        </section>\n        <div class=\"track\" hidden><i></i></div>\n        <div class=\"quick\">\n          <button data-quick=\"solve\" data-icon=\"play\">Resolver</button>\n          <button data-quick=\"hint\" data-icon=\"hint\">Dica</button>\n          <button data-quick=\"show\" data-icon=\"games\">Mostrar</button>\n        </div>\n        <div class=\"modes\">\n          <div class=\"caption\">Modo <small id=\"__g1u_acao_nota\"></small></div>\n          <div class=\"seg\" id=\"__g1u_acoes\">\n            <button data-acao=\"assistido\">Só mostrar</button>\n            <button data-acao=\"automatico\">Resolver</button>\n          </div>\n        </div>\n        <div id=\"__g1u_ajuste-ritmo\" class=\"tempo\">\n          <div class=\"caption\">Velocidade <small id=\"__g1u_nota\"></small></div>\n          <input id=\"__g1u_speed\" aria-label=\"Velocidade personalizada\" type=\"range\" min=\"0.5\" max=\"4\" step=\"0.1\" value=\"1\">\n          <div class=\"seg rates\" id=\"__g1u_seg\">\n            <button data-modo=\"humano\">Humano</button>\n            <button data-modo=\"normal\">Normal</button>\n            <button data-modo=\"rapido\">Rápido</button>\n          </div>\n        </div>\n        <div class=\"commands\">\n          <button class=\"hint\" id=\"__g1u_hint\" data-icon=\"hint\">Pedir uma dica</button>\n          <button id=\"__g1u_acao\" class=\"principal\" disabled>—</button>\n        </div>\n        <div class=\"tools\">\n          <button id=\"__g1u_detectar\" data-icon=\"reset\">Atualizar</button>\n          <button id=\"__g1u_limpar\">Limpar marcas</button>\n        </div>\n        <div class=\"aviso\" id=\"__g1u_aviso\" hidden></div>\n        <div class=\"log\" id=\"__g1u_log\" role=\"status\"></div>\n      </main>\n      <section id=\"__g1u_history\" hidden></section>\n      <section id=\"__g1u_games\" hidden><div id=\"__g1u_chips\" class=\"chips\"></div></section>\n      <section id=\"__g1u_settings\" hidden>\n        <h2>Configurações</h2>\n        <label>Menu<select data-pref=\"layout\"><option value=\"orbit\">Órbita</option><option value=\"compact\">Atalho</option></select></label>\n        <label>Tema<select data-pref=\"theme\"><option value=\"dark\">Escuro</option><option value=\"light\">Claro</option><option value=\"system\">Sistema</option></select></label>\n        <label>Reduzir movimento<input type=\"checkbox\" data-pref=\"reduce\"></label>\n        \n        <p>O menu e o tema valem para todos os jogos. Cada jogo lembra seu modo e sua velocidade.</p>\n        <button class=\"back\" data-icon=\"arrow\">Voltar à partida</button>\n      </section>\n    </div>\n  ";
+const menuStyles = "/* Órbita · a mesma folha também é incorporada ao userscript. */\n\n#__g1u_card.orbita{--bg:#131625;--surface:#202439;--raised:#303650;--ink:#f4f6ff;--muted:#b8bed5;--line:#3d435d;--accent:#83efd4;--arc:#bbb2ff;--on:#0d1d24;--danger:#ffb3be;color-scheme:dark;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:left;letter-spacing:normal}\n#__g1u_card.orbita[data-layout=compact]{--bg:#102039;--surface:#1e3556;--raised:#2e4868;--line:#445c78;--accent:#cdf86d;--arc:#81c6ff}\n#__g1u_card.orbita[data-theme=light]{color-scheme:light;--bg:#f5f7fc;--surface:#fff;--raised:#e2e8f2;--ink:#172039;--muted:#47546e;--line:#c1cbda;--accent:#066858;--arc:#6653bf;--on:white;--danger:#ac2144}\n#__g1u_card.orbita[data-theme=light][data-layout=compact]{--bg:#edf3fa;--accent:#386312;--arc:#176492}\n#__g1u_card.orbita,#__g1u_card.orbita *{box-sizing:border-box}\n#__g1u_card.orbita [hidden],#__g1u_card.orbita[hidden]{display:none!important}\n#__g1u_card.orbita :is(button,select){display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font:600 13px system-ui;min-height:36px;border-radius:10px;border:1px solid transparent;color:var(--ink);background:var(--surface);padding:8px;letter-spacing:normal;text-transform:none}\n#__g1u_card.orbita button:hover:not(:disabled){border-color:var(--accent)}\n#__g1u_card.orbita button:disabled{opacity:.55;cursor:not-allowed}\n#__g1u_card.orbita :focus-visible{outline:2px solid var(--arc);outline-offset:2px}\n#__g1u_card.orbita .symbol{width:19px;height:19px;flex:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round;fill:none}\n#__g1u_card.orbita :is(.brandbar,nav,.caption,.seg,.hero,.tools,.status,label){display:flex;align-items:center;gap:8px}\n#__g1u_card.orbita .brandbar{padding:13px 16px 8px}\n#__g1u_card.orbita .brandbar button{min-width:36px;padding:6px}\n#__g1u_card.orbita label input[type=checkbox]{width:24px;height:24px}\n#__g1u_card.orbita .workspace .tools button{min-height:32px}\n#__g1u_card.orbita .workspace label{flex-wrap:wrap}\n#__g1u_card.orbita .workspace select{max-width:100%}\n#__g1u_card.orbita .brandmark svg{display:block;width:30px;height:30px}\n#__g1u_card.orbita .brandbar strong{flex:1;font:750 16px system-ui;letter-spacing:-.5px}\n#__g1u_card.orbita :is(.brandbar,.tools,nav) button{color:var(--muted);background:transparent}\n#__g1u_card.orbita nav{padding:0 14px;border-bottom:1px solid var(--line);gap:0}\n#__g1u_card.orbita nav button{flex:1;border-radius:0;border-bottom-width:2px;padding:10px 4px}\n#__g1u_card.orbita nav .symbol{display:none}\n#__g1u_card.orbita nav [aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}\n#__g1u_card.orbita .brandbar [aria-pressed=true]{background:var(--raised);color:var(--accent)}\n#__g1u_card.orbita .workspace> :is(main,section){display:block;min-width:0;padding:15px 16px;margin:0}\n#__g1u_card.orbita .hero{justify-content:space-between;margin-bottom:14px;background:var(--surface);border-radius:16px;padding:14px 15px}\n#__g1u_card.orbita .heading{min-width:0;overflow-wrap:anywhere}\n#__g1u_card.orbita .status{font:700 11px system-ui;text-transform:uppercase;letter-spacing:1px;color:var(--accent);margin-bottom:4px}\n#__g1u_card.orbita .pt{width:7px;height:7px;border-radius:50%;background:var(--accent)!important;flex:none}\n#__g1u_card.orbita .heading b{font:720 24px/1.2 system-ui;letter-spacing:-.8px}\n#__g1u_card.orbita :is(.info,small,p,.log,.aviso){font:12px/1.45 system-ui;color:var(--muted);margin:4px 0 0;overflow-wrap:anywhere}\n#__g1u_card.orbita .dial{width:78px;height:78px;flex:none;padding:6px;border-radius:50%;color:var(--arc);background:var(--raised)}\n#__g1u_card.orbita .dial.measured{background:conic-gradient(var(--arc) var(--ratio),var(--line) 0);color:var(--ink)}\n#__g1u_card.orbita .dial span{display:grid;place-items:center;font-size:20px;font-weight:700;border-radius:50%;height:100%;background:var(--surface)}\n#__g1u_card.orbita .dial .symbol{width:32px;height:32px}\n#__g1u_card.orbita .caption,#__g1u_card.orbita label{justify-content:space-between;font:600 13px system-ui}\n#__g1u_card.orbita .caption{margin-bottom:7px}\n#__g1u_card.orbita .caption small{margin:0;text-align:right}\n#__g1u_card.orbita .seg{padding:4px;border-radius:12px;background:var(--surface);gap:3px}\n#__g1u_card.orbita .seg button{flex:1;padding:6px 3px;min-height:32px;color:var(--muted)}\n#__g1u_card.orbita .seg button.on{background:var(--raised);color:var(--ink)}\n#__g1u_card.orbita .tempo{margin-top:14px}\n#__g1u_card.orbita .tempo small{color:var(--accent)}\n#__g1u_card.orbita input{accent-color:var(--accent);cursor:pointer}\n#__g1u_card.orbita input[type=range]{display:block;width:100%;height:24px;margin:0 0 5px}\n#__g1u_card.orbita .commands{display:grid;gap:7px;margin-top:14px}\n#__g1u_card.orbita .commands button{min-height:40px;font-size:14px}\n#__g1u_card.orbita .principal,#__g1u_card.orbita [data-quick=solve]{background:var(--accent);color:var(--on);font-weight:700}\n#__g1u_card.orbita .hint{color:var(--accent);border-color:var(--line);background:transparent}\n#__g1u_card.orbita .tools{justify-content:space-between;margin-top:6px}\n#__g1u_card.orbita .tools button{font-size:12px;padding:4px;min-height:28px}\n#__g1u_card.orbita .chips{display:grid;grid-template-columns:1fr 1fr;gap:6px}\n#__g1u_card.orbita .chip{justify-content:flex-start;padding:12px 8px;font-size:12px;text-align:left}\n#__g1u_card.orbita .chip.on{border-color:var(--accent)}\n#__g1u_card.orbita .chip .symbol{color:var(--accent)}\n#__g1u_card.orbita label{padding:12px 0;border-bottom:1px solid var(--line)}\n#__g1u_card.orbita input[type=checkbox]{width:20px;height:20px}\n#__g1u_card.orbita h2{margin:0;font:700 19px system-ui}\n#__g1u_card.orbita .back{margin-top:12px;color:var(--accent)}\n#__g1u_card.orbita .quick,#__g1u_card.orbita .track{display:none}\n#__g1u_card.orbita[data-layout=compact] .workspace{display:grid;grid-template-columns:51px minmax(0,1fr);border-top:1px solid var(--line)}\n#__g1u_card.orbita[data-layout=compact] nav{flex-direction:column;padding:10px 5px;gap:5px;border:0;border-right:1px solid var(--line)}\n#__g1u_card.orbita[data-layout=compact] nav button{flex:none;width:40px;height:40px;border:0;border-radius:10px}\n#__g1u_card.orbita[data-layout=compact] nav button:hover,#__g1u_card.orbita[data-layout=compact] nav button[aria-pressed=true]{background:var(--surface)}\n#__g1u_card.orbita[data-layout=compact] nav .symbol{display:block}\n#__g1u_card.orbita[data-layout=compact] :is(nav span,.modes,.commands,.dial,.rates,.status){display:none}\n#__g1u_card.orbita[data-layout=compact] .hero{padding:0;margin:0;background:transparent}\n#__g1u_card.orbita[data-layout=compact] .heading b{font-size:22px}\n#__g1u_card.orbita[data-layout=compact] .track{display:block;height:5px;background:var(--line);margin-top:9px;border-radius:3px}\n#__g1u_card.orbita .track i{display:block;background:var(--arc);width:var(--ratio);height:100%;border-radius:3px}\n#__g1u_card.orbita[data-layout=compact] .quick{display:flex;gap:6px;margin-top:13px}\n#__g1u_card.orbita .quick button{flex:1;flex-direction:column;padding:10px 3px;font-size:12px}\n#__g1u_card.orbita[data-layout=compact] .workspace> :is(main,section){padding:12px}\n#__g1u_card.orbita[data-layout=compact] .chip{padding:9px 4px;overflow-wrap:anywhere}\n#__g1u_card.orbita[data-layout=compact] .brandbar{padding:8px 12px}\n#__g1u_card.orbita[data-layout=compact] .tempo input{margin-bottom:0}\n@media(prefers-reduced-motion:no-preference){\n  #__g1u_card.orbita[data-reduce=false] .workspace> :is(main,section){animation:g1-enter .16s ease-out}\n  #__g1u_card.orbita[data-reduce=false] button{transition:background-color .15s,border-color .15s}\n}\n@keyframes g1-enter{from{opacity:.5;transform:translateY(3px)}}\n";
 /**
  * ui.js — menu do G1 Games Helper na versão USERSCRIPT
  * ====================================================
@@ -3036,15 +3702,16 @@ if (typeof window !== 'undefined') {
   const ID_BTN = '__g1u_btn';
   const ID_CARD = '__g1u_card';
   const ID_CSS = '__g1u_css';
-  const CHAVE_RITMO = '__g1u_ritmo';
-  const CHAVE_ACAO = '__g1u_acao_modo';
+  const scope = location.pathname.split('/').filter(Boolean)[1] || 'menu';
+  const CHAVE_RITMO = '__g1u_ritmo:' + scope;
+  const CHAVE_ACAO = '__g1u_acao_modo:' + scope;
 
   const JOGOS = [
     { id: 'dito', nome: 'Dito', emoji: '🐴', acao: 'Resolver a palavra do dia', ver: 'Mostrar a palavra do dia', url: '/jogos/dito/' },
     { id: 'soletra', nome: 'Soletra', emoji: '🔤', acao: 'Digitar as palavras', ver: 'Mostrar as palavras', url: '/jogos/soletra/' },
     { id: 'combinado', nome: 'Combinado', emoji: '🧩', acao: 'Resolver os 4 grupos', ver: 'Mostrar os grupos', url: '/jogos/combinado/' },
     { id: 'labirinto', nome: 'Labirinto', emoji: '🌀', acao: 'Mostrar o caminho (você traça)', ver: 'Mostrar o caminho', url: '/jogos/labirinto/' },
-    { id: 'wordsearch', nome: 'Caça-Palavras', emoji: '🔎', acao: 'Destacar as palavras', ver: 'Destacar as palavras', url: '/jogos/caca-palavras/' },
+    { id: 'wordsearch', nome: 'Caça-Palavras', emoji: '🔎', acao: 'Selecionar as palavras', ver: 'Destacar as palavras', url: '/jogos/caca-palavras/' },
     { id: 'crossword', nome: 'Cruzadas', emoji: '⬜', acao: 'Preencher o tabuleiro', ver: 'Mostrar as letras', url: '/jogos/palavras-cruzadas/' },
     { id: 'g1', nome: 'Sudoku (G1)', emoji: '🔢', acao: 'Resolver e preencher', ver: 'Mostrar os números', url: '/jogos/sudoku/' }
   ];
@@ -3096,48 +3763,13 @@ if (typeof window !== 'undefined') {
     if (document.getElementById(ID_CSS)) return;
     const s = document.createElement('style');
     s.id = ID_CSS;
-    s.textContent = `
-#${ID_BTN}{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:46px;height:46px;
-  border-radius:50%;border:1px solid rgba(255,255,255,.14);cursor:pointer;font-size:21px;
-  background:#171923;color:#fff;box-shadow:0 8px 26px rgba(0,0,0,.45);display:flex;
-  align-items:center;justify-content:center;transition:transform .15s,background .15s}
-#${ID_BTN}:hover{transform:scale(1.06)}
-#${ID_BTN}.on{background:#4ecdc4;color:#06231f}
-#${ID_CARD}{position:fixed;right:16px;bottom:72px;z-index:2147483647;width:300px;
-  max-height:76vh;overflow:auto;background:#12141d;color:#e9ebf2;border-radius:14px;
-  border:1px solid rgba(255,255,255,.10);box-shadow:0 14px 40px rgba(0,0,0,.55);
-  font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:13px}
-#${ID_CARD}[hidden]{display:none}
-#${ID_CARD} .h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
-#${ID_CARD} .h b{flex:1;font-size:13.5px}
-#${ID_CARD} .h small{opacity:.55;font-size:10.5px}
-#${ID_CARD} .x{all:unset;cursor:pointer;opacity:.7;padding:0 3px}
-#${ID_CARD} .pt{width:9px;height:9px;border-radius:50%;background:#8b93a7;flex:0 0 9px}
-#${ID_CARD} .info{font-size:11.5px;color:#8b93a7;margin-bottom:9px}
-#${ID_CARD} .acao{width:100%;padding:10px;border:none;border-radius:9px;cursor:pointer;
-  font:600 13px/1 inherit;background:#4ecdc4;color:#06231f}
-#${ID_CARD} .acao:disabled{opacity:.45;cursor:not-allowed}
-#${ID_CARD} .sec{margin-top:11px}
-#${ID_CARD} .t{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#8b93a7;
-  display:flex;justify-content:space-between;margin-bottom:6px}
-#${ID_CARD} .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#171923;
-  border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:4px}
-#${ID_CARD} .seg button{padding:7px 4px;border:none;border-radius:6px;cursor:pointer;
-  background:transparent;color:#8b93a7;font:600 11.5px/1 inherit}
-#${ID_CARD} .seg button.on{background:#4ecdc4;color:#06231f}
-#${ID_CARD} .chips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-#${ID_CARD} .chip{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;
-  cursor:pointer;text-align:left;background:#171923;border:1px solid rgba(255,255,255,.09);
-  color:#e9ebf2;font:500 11.5px/1.2 inherit}
-#${ID_CARD} .chip:hover{border-color:rgba(78,205,196,.55)}
-#${ID_CARD} .chip.on{border-color:#4ecdc4;background:rgba(78,205,196,.10)}
-#${ID_CARD} .log{margin-top:10px;font-size:11px;color:#8b93a7;background:#171923;
-  border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:8px 10px;word-break:break-word}
-#${ID_CARD} .log:empty{display:none}
-#${ID_CARD} .aviso{margin-top:9px;font-size:11px;color:#ffcf8b;background:rgba(255,180,80,.10);
-  border:1px solid rgba(255,180,80,.35);border-radius:8px;padding:7px 9px}
-#${ID_CARD} .aviso[hidden]{display:none}
-`;
+    s.textContent = menuStyles + `
+#${ID_BTN}{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:48px;height:48px;
+  border-radius:14px;border:0;cursor:pointer;padding:0;background:none;box-shadow:0 6px 20px #0004}
+#${ID_BTN} svg{width:100%;height:100%;display:block}
+#${ID_CARD}{position:fixed;right:12px;bottom:74px;z-index:2147483647;width:min(370px,calc(100vw - 24px));
+  max-height:calc(100dvh - 86px);overflow:auto;border-radius:16px;box-shadow:0 12px 36px #0005}
+#${ID_CARD} [hidden],#${ID_CARD}[hidden]{display:none!important}`;
     (document.head || document.documentElement).appendChild(s);
   }
 
@@ -3152,7 +3784,8 @@ if (typeof window !== 'undefined') {
       const b = el('button');
       b.id = ID_BTN;
       b.title = 'G1 Games Helper';
-      b.textContent = '🧩';
+      b.setAttribute('aria-label','G1 Games Helper');
+      b.setAttribute('aria-expanded','false');
       b.onclick = () => UI.alternar();
       document.body.appendChild(b);
     }
@@ -3161,33 +3794,29 @@ if (typeof window !== 'undefined') {
       const c = el('div');
       c.id = ID_CARD;
       c.hidden = true;
-      c.innerHTML = `
-        <div class="h"><span class="pt"></span><b id="__g1u_jogo">—</b>
-          <small>G1 Helper</small><button class="x" id="__g1u_fechar">✕</button></div>
-        <div class="info" id="__g1u_info"></div>
-        <div class="t" style="margin-top:2px"><span>Como age</span><small id="__g1u_acao_nota"></small></div>
-        <div class="seg" id="__g1u_acoes" style="margin-bottom:9px">
-          <button data-acao="assistido">Só mostrar</button>
-          <button data-acao="automatico">Resolver</button>
-        </div>
-        <button class="acao" id="__g1u_acao" disabled>—</button>
-        <div class="aviso" id="__g1u_aviso" hidden></div>
-        <div class="sec">
-          <div class="t"><span>Ritmo</span><small id="__g1u_nota"></small></div>
-          <div class="seg" id="__g1u_seg">
-            <button data-modo="humano">Humano</button>
-            <button data-modo="normal">Normal</button>
-            <button data-modo="rapido">Rápido</button>
-          </div>
-        </div>
-        <div class="sec">
-          <div class="t"><span>Jogos</span><small>clique para abrir</small></div>
-          <div class="chips" id="__g1u_chips"></div>
-        </div>
-        <div class="log" id="__g1u_log"></div>`;
+      c.className = 'orbita';
+      c.innerHTML = menuTemplate;
       document.body.appendChild(c);
+      document.getElementById(ID_BTN).replaceChildren(c.querySelector('.brandmark svg').cloneNode(true));
+      UI.displayGame = window.g1Menu.mount(c, apply => {
+        try { apply(JSON.parse(ler('__g1u_appearance','{}'))); } catch { apply({}); }
+      }, settings => gravar('__g1u_appearance',JSON.stringify(settings)));
+      c.querySelector('#__g1u_detectar').onclick = () => UI.detectar();
+      c.querySelector('#__g1u_limpar').onclick = () => { window.revelarLimpar(true); UI.log('Marcas removidas.'); };
+      const tabs = c.querySelectorAll('[data-view]');
+      for (const tab of tabs) tab.onclick = () => {
+        for (const t of tabs) {
+          t.setAttribute('aria-pressed',String(t === tab));
+          c.querySelector('#__g1u_' + t.dataset.view).hidden = t !== tab;
+        }
+        if (tab.dataset.view === 'history') window.g1ShowHistory(c.querySelector('#__g1u_history'), UI.jogo);
+      };
 
       c.querySelector('#__g1u_fechar').onclick = () => UI.fechar();
+      c.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !e.defaultPrevented) UI.fechar();
+        e.stopPropagation();
+      });
       c.querySelector('#__g1u_acoes').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-acao]');
         if (!b) return;
@@ -3209,6 +3838,18 @@ if (typeof window !== 'undefined') {
         if (j) window.open(j.url, '_blank');
       });
       c.querySelector('#__g1u_acao').onclick = () => UI.executar();
+      c.querySelector('#__g1u_hint').onclick = async () => {
+        const result = await window.__g1Helper.hint();
+        if (result.ok) UI.fechar(); else UI.log(result.erro);
+      };
+      const slider = c.querySelector('#__g1u_speed');
+      slider.value = ler('__g1u_speed:' + scope, 1);
+      slider.oninput = () => {
+        UI.modo = 'personalizado';
+        gravar(CHAVE_RITMO, UI.modo);
+        gravar('__g1u_speed:' + scope, slider.value);
+        UI.pintarRitmo();
+      };
     }
 
     UI.pintarRitmo();
@@ -3226,7 +3867,8 @@ if (typeof window !== 'undefined') {
     if (n) n.textContent = MODOS_ACAO[UI.modoAcao] || '';
     // o ritmo só faz diferença quando o helper joga
     const blocoRitmo = card.querySelector('#__g1u_seg');
-    if (blocoRitmo) blocoRitmo.parentElement.style.opacity = UI.modoAcao === 'assistido' ? '.45' : '1';
+    if (blocoRitmo) blocoRitmo.parentElement.hidden = UI.modoAcao === 'assistido' && card.dataset.layout !== 'compact';
+    // O Atalho sempre permite escolher a velocidade antes de resolver.
     UI.pintarBotao();
   };
 
@@ -3247,7 +3889,9 @@ if (typeof window !== 'undefined') {
       b.classList.toggle('on', b.dataset.modo === UI.modo);
     });
     const n = card.querySelector('#__g1u_nota');
-    if (n) n.textContent = (RITMOS[UI.modo] || RITMOS.humano).nota;
+    const slider = card.querySelector('#__g1u_speed');
+    if (RITMOS[UI.modo]) slider.value = RITMOS[UI.modo].speed;
+    if (n) n.textContent = slider.value.replace('.', ',') + '×' + (UI.modo === 'rapido' ? ' · direto' : ' · gradual');
   };
 
   UI.pintarChips = function () {
@@ -3255,7 +3899,8 @@ if (typeof window !== 'undefined') {
     if (!box) return;
     box.innerHTML = JOGOS.map(j =>
       `<button class="chip${UI.jogo && UI.jogo.id === j.id ? ' on' : ''}" data-id="${j.id}">
-         <span>${j.emoji}</span><span>${j.nome}</span></button>`).join('');
+         <span>${j.nome}</span></button>`).join('');
+    for (const chip of box.children) chip.prepend(window.g1Menu.icon(chip.dataset.id));
   };
 
   UI.log = function (t) {
@@ -3274,7 +3919,8 @@ if (typeof window !== 'undefined') {
     const c = document.getElementById(ID_CARD);
     const b = document.getElementById(ID_BTN);
     if (c) c.hidden = false;
-    if (b) b.classList.add('on');
+    if (b) b.setAttribute('aria-expanded','true');
+    c?.querySelector('[data-view=play]').focus();
     UI.detectar();
   };
 
@@ -3282,7 +3928,7 @@ if (typeof window !== 'undefined') {
     const c = document.getElementById(ID_CARD);
     const b = document.getElementById(ID_BTN);
     if (c) c.hidden = true;
-    if (b) b.classList.remove('on');
+    if (b) { b.setAttribute('aria-expanded','false'); b.focus(); }
   };
 
   UI.alternar = function () {
@@ -3293,7 +3939,7 @@ if (typeof window !== 'undefined') {
   // ── detecção na página ─────────────────────────────────────────────────────
 
   UI.textoInfo = function (res) {
-    const i = (res && res.info) || {};
+    const i = res?.info || res || {};
     switch (res && res.strategy) {
       case 'dito': return `${i.linhas || 6} linhas · 5 letras · 6 tentativas`;
       case 'soletra': return `letras ${i.letras || '?'} · ${i.achadas != null ? i.achadas + '/' + i.total : '?'} palavras`;
@@ -3308,6 +3954,7 @@ if (typeof window !== 'undefined') {
 
   UI.aplicar = function (res) {
     UI.detectado = res;
+    document.getElementById('__g1u_sub').textContent = res?.found ? 'Jogo detectado' : 'Sem partida';
     const card = document.getElementById(ID_CARD);
     if (!card) return false;
     const pt = card.querySelector('.pt'), jogoEl = card.querySelector('#__g1u_jogo'),
@@ -3316,8 +3963,10 @@ if (typeof window !== 'undefined') {
     if (res && res.found) {
       UI.jogo = JOGOS.find(j => j.id === res.strategy) || { id: res.strategy, nome: res.strategy, emoji: '🎮', acao: 'Resolver' };
       pt.style.background = '#57d97f';
-      jogoEl.textContent = UI.jogo.emoji + ' ' + UI.jogo.nome;
+      jogoEl.textContent = UI.jogo.nome;
       infoEl.textContent = UI.textoInfo(res);
+      const history = card.querySelector('#__g1u_history');
+      if (!history.hidden) window.g1ShowHistory(history, UI.jogo);
       UI.pintarBotao();
       UI.aviso(res.strategy === 'labirinto'
         ? 'Nesta versão (userscript) não existe input real: o caminho é mostrado e você traça com o mouse.'
@@ -3325,13 +3974,14 @@ if (typeof window !== 'undefined') {
       UI.log('');
     } else {
       UI.jogo = null;
-      pt.style.background = '#8b93a7';
+      pt.style.background = '#b6c1cf';
       jogoEl.textContent = 'Nenhum jogo do G1 aqui';
       infoEl.textContent = '';
       acaoEl.disabled = true;
       acaoEl.textContent = 'Abra um jogo do G1';
-      UI.log('Use os atalhos abaixo para abrir um jogo.');
+      UI.log('Abra uma partida na aba Jogos.');
     }
+    UI.displayGame(UI.jogo, res);
     UI.pintarChips();
     return !!(res && res.found);
   };
@@ -3353,7 +4003,7 @@ if (typeof window !== 'undefined') {
   UI.executar = async function () {
     if (!UI.jogo) return;
     const acaoEl = document.getElementById('__g1u_acao');
-    const opts = RITMOS[UI.modo] || RITMOS.humano;
+    const opts = RITMOS[UI.modo] || {human:true, speed:document.getElementById('__g1u_speed').valueAsNumber};
     acaoEl.disabled = true;
     UI.log('trabalhando… (ritmo ' + UI.modo + ')');
 
@@ -3382,6 +4032,8 @@ if (typeof window !== 'undefined') {
       }
 
       const r = await window.__g1Helper.actionAuto(opts);
+      if (r?.cancelled) { UI.log('Resolução cancelada.'); return; }
+      if (r?.reason === 'busy') { UI.log('Já existe uma resolução em andamento.'); return; }
       if (!r) { UI.log('sem resposta da página'); return; }
       if (r.error) { UI.log('erro: ' + r.error); return; }
 
@@ -3390,6 +4042,7 @@ if (typeof window !== 'undefined') {
         if (r.palavras) partes.push(r.palavras + ' palavras');
         if (r.marcadas) partes.push(r.marcadas + ' células destacadas');
         if (r.filled) partes.push(r.filled + ' células preenchidas');
+        if (r.confirmadas != null) partes.push(r.confirmadas + ' confirmadas');
         if (r.palavra) partes.push('palavra: ' + r.palavra);
         if (r.placar) partes.push('placar ' + r.placar);
         if (r.pontosAprox) partes.push('~' + r.pontosAprox + ' pts');
@@ -3434,7 +4087,7 @@ if (typeof window !== 'undefined') {
 
   UI.iniciar = function () {
     UI.modo = String(ler(CHAVE_RITMO, 'humano') || 'humano');
-    if (!RITMOS[UI.modo]) UI.modo = 'humano';
+    if (!RITMOS[UI.modo] && UI.modo !== 'personalizado') UI.modo = 'humano';
     UI.modoAcao = String(ler(CHAVE_ACAO, 'assistido') || 'assistido');
     if (!MODOS_ACAO[UI.modoAcao]) UI.modoAcao = 'assistido';
     montar();
@@ -3450,7 +4103,6 @@ if (typeof window !== 'undefined') {
   window.__g1UI = UI;
   window.g1uiIniciar = UI.iniciar;
 })();
-
 
   // ── arranque ───────────────────────────────────────────────────────────────
   // O menu da página só faz sentido nas páginas de jogo; o @match já limita,

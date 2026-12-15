@@ -17,9 +17,8 @@
  *
  * Algumas palavras vêm com "\r" no fim (quirk do JSON) — normalizar sempre.
  *
- * PREENCHER: as palavras são <button class="cell">; basta clicar nas 4 do grupo
- * e em "Confirmar". Validado: o slot "Grupo 1" virou "G1" e o jogo avançou para
- * o "Grupo 2".
+ * PREENCHER: as palavras são <button class="cell">; selecionar os quatro grupos
+ * antes de clicar uma vez em "Confirmar". A conclusão exige a mensagem de vitória do jogo.
  */
 
 (function () {
@@ -33,16 +32,11 @@
   C.celulas = () => [...document.querySelectorAll('button.cell')];
   C.pronto = () => C.celulas().length >= 16;
 
-  /** Slots dos grupos: "Grupo N" (a resolver) ou "GN" (resolvido). */
-  C.slots = function () {
-    return [...document.querySelectorAll('button')]
-      .map(b => (b.textContent || '').trim())
-      .filter(t => /^(grupo\s*\d|g\d)$/i.test(t));
-  };
-
-  C.resolvidos = function () {
-    return C.slots().filter(t => /^g\d$/i.test(t)).length;
-  };
+  // Os botões G2…G4 já existem na largada. Só os cartões são respostas.
+  C.cartoes = () => [...document.querySelectorAll('div.group.group--responsive')];
+  C.resolvidos = () => C.cartoes().length;
+  const perdeu = () => /Errou!|todas as tentativas foram usadas/i.test(document.body.innerText);
+  const venceuJogo = () => !perdeu() && C.resolvidos() === 4 && /parabéns|acertou todos|completou|zerou|acertou!/i.test(document.body.innerText);
 
   C.detect = function () {
     if (!C.isPage() || !C.pronto()) return null;
@@ -88,10 +82,11 @@
 
   /**
    * Resolve o Combinado: clica as 4 palavras de cada grupo e confirma.
-   * opts.grupo → resolve só um grupo (0..3).
+   * O G1 não aceita a confirmação de um único grupo.
    */
   C.solve = async function (opts) {
     opts = opts || {};
+    if (opts.grupo != null) return {ok:false, erro:'O G1 exige os quatro grupos. Use Dica para ver apenas uma parte.'};
     await window.gcFecharBloqueios(4);
     if (!C.pronto()) await window.gcGarantirJogo(SLUG, C.pronto, { timeoutMs: 9000 });
     if (!C.pronto()) return { ok: false, erro: 'tabuleiro do Combinado não apareceu' };
@@ -102,60 +97,49 @@
 
     const grupos = C.grupos(puz);
     const feitos = new Set();
-    const detalhes = [];
-    const alvos = (opts.grupo != null) ? [Number(opts.grupo)] : [0, 1, 2, 3];
-
-    await painelGrupos(puz, feitos, 'começando…');
-
-    for (const gi of alvos) {
-      const g = grupos[gi];
-      if (!g) continue;
-      window.gcPainelStatus('grupo ' + (gi + 1) + ': ' + g.nome);
-
-      // limpa seleção anterior, se houver
-      const limpar = [...document.querySelectorAll('button')].find(b => /^\s*limpar\s*$/i.test((b.textContent || '').trim()));
-      if (limpar) { limpar.click(); await window.gcSleep(260); }
-
-      const clicadas = [];
-      for (const p of g.palavras) {
-        const cel = await acharCelula(p);
-        if (!cel) continue;
-        window.gcCliqueReal(cel);
-        clicadas.push(p);
-        await window.gcDelay(opts, 140, 330);
-      }
-      if (clicadas.length < 4) {
-        detalhes.push({ grupo: g.nome, erro: 'só achei ' + clicadas.length + '/4 na tela' });
-        continue;
-      }
-
-      await window.gcDelay(opts, 220, 420);
-      const conf = [...document.querySelectorAll('button')].find(b => /^\s*confirmar\s*$/i.test((b.textContent || '').trim()));
-      if (!conf) { detalhes.push({ grupo: g.nome, erro: 'sem botão Confirmar' }); continue; }
-      window.gcCliqueReal(conf);
-
-      // confirma pelo slot: "Grupo N" → "GN"
-      let ok = false;
-      for (let t = 0; t < 12; t++) {
-        await window.gcSleep(320);
-        if (C.resolvidos() > feitos.size) { ok = true; break; }
-      }
-      if (ok) feitos.add(gi);
-      detalhes.push({ grupo: g.nome, palavras: g.palavras, ok: ok });
-      await painelGrupos(puz, feitos, ok ? 'grupo "' + g.nome + '" aceito' : 'grupo "' + g.nome + '" não confirmou');
-      await window.gcDelay(opts, 320, 620);
+    await window.__g1Run?.checkpoint();
+    const selecionadas = () => C.celulas().filter(el => el.classList.contains('cell--selected')).length;
+    const falha = erro => ({ok:false, game:'combinado', erro, gruposResolvidos:C.resolvidos()});
+    if (selecionadas() || C.resolvidos()) return falha('Há uma seleção em andamento. Limpe a seleção antes de resolver.');
+    const palavras = grupos.flatMap(g => g.palavras);
+    if (grupos.length !== 4 || palavras.length !== 16 || new Set(palavras.map(window.gcNorm)).size !== 16 ||
+        !palavras.every(p => C.celulas().some(c => window.gcNorm(c.textContent) === window.gcNorm(p)))) {
+      return falha('O tabuleiro não confere com as palavras do dia.');
     }
-
-    const tela = document.body.innerText.replace(/\s+/g, ' ');
-    const venceu = /parabéns|acertou todos|completou|zerou/i.test(tela);
-    await painelGrupos(puz, feitos,
-      'Grupos: ' + C.resolvidos() + '/4' + (venceu ? ' · jogo concluído!' : ''));
-
-    return {
-      ok: feitos.size > 0, game: 'combinado',
-      gruposResolvidos: C.resolvidos(), tentados: alvos.length,
-      detalhes: detalhes, venceu: venceu
-    };
+    const tutorial = document.querySelector('button.button-tutorial');
+    if (tutorial && tutorial.innerText.trim() === 'Jogar') {
+      tutorial.click();
+      await window.gcSleep(500);
+    }
+    // O G1 separa os grupos pela ordem de seleção. Só existe uma submissão.
+    let n = 0;
+    for (const g of grupos) {
+      await painelGrupos(puz, feitos, 'Selecionando: ' + g.nome);
+      for (const p of g.palavras) {
+        await window.__g1Run?.checkpoint();
+        const cel = await acharCelula(p);
+        if (!cel || cel.disabled || selecionadas() !== n) return falha('A seleção mudou durante a partida.');
+        cel.click();
+        n++;
+        window.__g1Run?.progress?.(n, 16, 'palavras');
+        await window.gcDelay(opts, 140, 330);
+        await window.gcSleep(n % 4 === 0 ? 500 : 100);
+      }
+    }
+    await window.__g1Run?.checkpoint();
+    const conf = [...document.querySelectorAll('button')].find(b => /^confirmar$/i.test(b.textContent.trim()));
+    if (selecionadas() !== 16 || !conf || conf.disabled) return falha('Seleção incompleta. Nada foi confirmado.');
+    conf.click();
+    // Os cartões aparecem em sequência e também são revelados em caso de derrota.
+    for (let t = 0; t < 80; t++) {
+      await window.__g1Run?.checkpoint();
+      if (perdeu() || venceuJogo()) break;
+      await window.gcSleep(250);
+    }
+    const venceu = venceuJogo();
+    if (venceu) grupos.forEach((_,i) => feitos.add(i));
+    await painelGrupos(puz, feitos, venceu ? 'Jogo concluído!' : 'Vitória não confirmada. Confira a tela.');
+    return {ok:venceu, game:'combinado', gruposResolvidos:feitos.size, tentados:4, venceu};
   };
 
   window.__g1Combinado = C;

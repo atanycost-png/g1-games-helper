@@ -5,68 +5,76 @@
   <title>G1 Games Helper</title>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-  <div class="popup">
-    <header class="top">
-      <div class="logo">🧩</div>
-      <div class="who">
-        <h1>G1 Games Helper</h1>
-        <p id="sub">detectando o jogo…</p>
-      </div>
+<body class="orbita-page">
+  <div class="popup orbita" data-theme="dark" data-layout="orbit">
+    <header class="brandbar">
+      <span class="brandmark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128"><rect width="64" height="64" rx="16" fill="#171b30"/><g fill="#83efd4"><rect x="10" y="10" width="19" height="19" rx="5"/><rect x="10" y="35" width="19" height="19" rx="5"/><rect x="35" y="35" width="19" height="19" rx="5"/></g><path d="M45 6 58 19 45 32 32 19Z" fill="#bbaaff"/></svg></span>
+      <strong>G1 Games Helper</strong>
+      <button data-view="settings" aria-label="Configurações" title="Configurações" data-icon="gear"></button>
     </header>
-
-    <!-- Jogo da aba atual -->
-    <section id="card" class="card">
-      <div class="card-head">
-        <span id="ponto" class="ponto"></span>
-        <b id="jogo">—</b>
-        <span id="badge" class="badge">—</span>
-      </div>
-      <div id="info" class="info"></div>
-
-      <div class="bloco-titulo" style="margin-top:2px">
-        <span>Como age</span><small id="acao-nota">—</small>
-      </div>
-      <div class="seg" id="acoes" style="margin-bottom:9px">
-        <button data-acao="assistido">Só mostrar</button>
-        <button data-acao="automatico">Resolver</button>
-      </div>
-
-      <button id="acao" class="btn btn-primario" disabled>—</button>
-      <div class="linha">
-        <button id="detectar" class="btn btn-fantasma">Reler a página</button>
-        <button id="limpar" class="btn btn-fantasma">Limpar marcas</button>
-      </div>
-    </section>
-
-    <!-- Ritmo -->
-    <section class="bloco">
-      <div class="bloco-titulo">
-        <span>Ritmo</span>
-        <small id="ritmo-nota">humano</small>
-      </div>
-      <div class="seg" id="ritmos">
-        <button data-modo="humano" class="on">Humano</button>
-        <button data-modo="normal">Normal</button>
-        <button data-modo="rapido">Rápido</button>
-      </div>
-      <label class="check">
-        <input type="checkbox" id="fechar-popup" checked>
-        Fechar o popup ao agir (a página recupera o foco e o jogo não pausa)
-      </label>
-    </section>
-
-    <!-- Menu de jogos -->
-    <section class="bloco">
-      <div class="bloco-titulo">
-        <span>Jogos suportados</span>
-        <small id="menu-nota">clique para abrir</small>
-      </div>
-      <div id="chips" class="chips"></div>
-    </section>
-
-    <div id="log" class="log"></div>
+    <div class="workspace">
+      <nav aria-label="Menu">
+        <button data-view="play" data-icon="play" aria-pressed="true">Partida</button>
+        <button data-view="history" data-icon="history" aria-pressed="false">Histórico</button>
+        <button data-view="games" data-icon="games" aria-pressed="false">Jogos</button>
+      </nav>
+      <main id="play">
+        <section id="card" class="hero">
+          <div class="heading">
+            <div class="status"><span class="pt" id="ponto"></span><span id="sub" role="status">Detectando…</span></div>
+            <b id="jogo">—</b><span id="badge" hidden></span>
+            <div id="info" class="info"></div>
+          </div>
+          <div class="dial"></div>
+        </section>
+        <div class="track" hidden><i></i></div>
+        <div class="quick">
+          <button data-quick="solve" data-icon="play">Resolver</button>
+          <button data-quick="hint" data-icon="hint">Dica</button>
+          <button data-quick="show" data-icon="games">Mostrar</button>
+        </div>
+        <div class="modes">
+          <div class="caption">Modo <small id="acao-nota"></small></div>
+          <div class="seg" id="acoes">
+            <button data-acao="assistido">Só mostrar</button>
+            <button data-acao="automatico">Resolver</button>
+          </div>
+        </div>
+        <div id="ajuste-ritmo" class="tempo">
+          <div class="caption">Velocidade <small id="ritmo-nota"></small></div>
+          <input id="velocidade" aria-label="Velocidade personalizada" type="range" min="0.5" max="4" step="0.1" value="1">
+          <div class="seg rates" id="ritmos">
+            <button data-modo="humano">Humano</button>
+            <button data-modo="normal">Normal</button>
+            <button data-modo="rapido">Rápido</button>
+          </div>
+        </div>
+        <div class="commands">
+          <button class="hint" id="dica" data-icon="hint">Pedir uma dica</button>
+          <button id="acao" class="principal" disabled>—</button>
+        </div>
+        <div class="tools">
+          <button id="detectar" data-icon="reset">Atualizar</button>
+          <button id="limpar">Limpar marcas</button>
+        </div>
+        <div class="aviso" id="aviso" hidden></div>
+        <div class="log" id="log" role="status"></div>
+      </main>
+      <section id="history" hidden></section>
+      <section id="games" hidden><div id="chips" class="chips"></div></section>
+      <section id="settings" hidden>
+        <h2>Configurações</h2>
+        <label>Menu<select data-pref="layout"><option value="orbit">Órbita</option><option value="compact">Atalho</option></select></label>
+        <label>Tema<select data-pref="theme"><option value="dark">Escuro</option><option value="light">Claro</option><option value="system">Sistema</option></select></label>
+        <label>Reduzir movimento<input type="checkbox" data-pref="reduce"></label>
+        <label class="popup-only">Fechar o popup ao agir<input type="checkbox" id="fechar-popup" checked></label>
+        <p>O menu e o tema valem para todos os jogos. Cada jogo lembra seu modo e sua velocidade.</p>
+        <button class="back" data-icon="arrow">Voltar à partida</button>
+      </section>
+    </div>
   </div>
+  <script src="g1common.js"></script>
+  <script src="menu.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -42,6 +42,7 @@ REMOVE_RE = re.compile(
 FILES = [
     "popup.html",
     "popup.js",
+    "menu.js",
     "styles.css",
     "content.js",
     "solver.js",

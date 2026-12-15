@@ -87,17 +87,20 @@
     if (human) {
       let acc = '';
       for (const c of String(palavra)) {
+        await window.__g1Run?.checkpoint();
         window.gcTecla(inp, c);            // 1º keydown limpa o firstLoad
         acc += c;
         window.gcSetValor(inp, acc);
         await window.gcDelay(opts, 80, 190);
       }
     } else {
+      await window.__g1Run?.checkpoint();
       window.gcTecla(inp, String(palavra)[0] || 'a');
       window.gcSetValor(inp, palavra);
     }
 
     await window.gcDelay(opts, 90, 180);
+    await window.__g1Run?.checkpoint();
     window.gcTecla(inp, 'Enter');
     return true;
   };
@@ -148,14 +151,24 @@
     await painelLista(puz, feitas, 'começando… o jogo aceita as palavras na hora.');
 
     for (let i = 0; i < alvo.length; i++) {
+      window.__g1Run?.progress?.(i, alvo.length, 'palavras');
       const w = alvo[i];
       window.gcPainelStatus('digitando ' + (i + 1) + '/' + alvo.length + ': ' + w.word);
-      await S.digitarPalavra(w.word, opts);
-      await window.gcSleep(Math.round(420 / ((opts && opts.speed) || 1)));
-
-      // o jogo conta sozinho: se o placar subiu, a palavra foi aceita
-      const c = S.contador();
-      const agora = c ? c.achadas : placar;
+      // O placar depende da animação do site, não da velocidade escolhida.
+      let agora = placar;
+      for (let tentativa = 0; tentativa < 2 && agora === placar; tentativa++) {
+        const atual = S.contador()?.achadas ?? placar;
+        if (atual > placar) {
+          agora = atual;
+          break;
+        }
+        await S.digitarPalavra(w.word, opts);
+        for (let i = 0; i < 10 && agora === placar; i++) {
+          await window.gcSleep(100);
+          agora = S.contador()?.achadas ?? placar;
+        }
+      }
+      await window.gcSleep(230);
       if (agora > placar) {
         feitas.add(w.word); pontos += w.score; placar = agora;
       } else {
@@ -170,7 +183,7 @@
       (fim.total || puz.word_count) + ' · ~' + pontos + ' pts');
 
     return {
-      ok: true, game: 'soletra', letras: puz.letters,
+      ok: fim.achadas > 0 && fim.achadas === (fim.total || puz.word_count) || (alvo.length > 0 && feitas.size === alvo.length), game: 'soletra', letras: puz.letters,
       tentadas: alvo.length, confirmadas: feitas.size,
       rejeitadas: falhas.length ? falhas.join(' ') : null,
       placar: fim.achadas + '/' + (fim.total || puz.word_count),

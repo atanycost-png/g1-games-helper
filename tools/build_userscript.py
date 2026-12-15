@@ -125,6 +125,19 @@ def montar():
         partes.append(f"\n/* ---------- {nome} ---------- */\n")
         partes.append(f.read_text(encoding="utf-8"))
     partes.append("\n/* ---------- userscript/ui.js (exclusivo do userscript) ---------- */\n")
+    # Um único template. Os IDs do userscript precisam de prefixo na página do jogo.
+    page = (EXT / 'popup.html').read_text(encoding='utf-8')
+    template = page.split('data-layout="orbit">', 1)[1].split('  <script', 1)[0].rsplit('</div>', 1)[0]
+    template = re.sub(r'<label class="popup-only">.*?</label>', '', template)
+    ids = {'ritmos':'seg', 'velocidade':'speed', 'ritmo-nota':'nota', 'dica':'hint',
+           'acao-nota':'acao_nota', 'card':'hero'}
+    template = re.sub(r'id="([\w-]+)"', lambda m: 'id="__g1u_' + ids.get(m[1], m[1]) + '"', template)
+    template = template.replace('</header>', '<button id="__g1u_fechar" aria-label="Fechar menu">✕</button></header>')
+    css = (EXT / 'styles.css').read_text(encoding='utf-8')
+    css = re.sub(r'body\.orbita-page\{[^}]*\}', '', css).replace('.orbita', '#__g1u_card.orbita')
+    partes.append((EXT / 'menu.js').read_text(encoding='utf-8'))
+    partes.append('const menuTemplate = ' + json.dumps(template, ensure_ascii=False) + ';')
+    partes.append('const menuStyles = ' + json.dumps(css, ensure_ascii=False) + ';')
     partes.append((RAIZ / "userscript" / "ui.js").read_text(encoding="utf-8"))
     partes.append(RODAPE)
     return "\n".join(partes)

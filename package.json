@@ -1,13 +1,15 @@
 {
   "name": "g1-games-helper",
-  "version": "4.1.0",
+  "version": "4.4.1",
   "private": true,
   "description": "Extensão (MV3) que resolve os jogos do G1 e o Sudoku.com com ritmo humanizado",
   "license": "MIT",
   "author": "atanycost-png",
   "homepage": "https://github.com/atanycost-png/g1-games-helper",
   "scripts": {
-    "test": "node test/solver.test.js",
+    "test": "node test/solver.test.js && node test/modules.test.js && node test/background.test.js",
+    "test:controls": "python test/controls.py && python test/wordsearch.py && python test/painel.py",
+    "test:menu": "python test/menu.py && python test/panels.py && python test/menu_mv3.py && python test/orbita.py",
     "test:integration": "python test/integration_test.py",
     "test:all": "npm run test && npm run test:integration",
     "test:jogos": "python tools/test_jogos_cdp.py",

@@ -27,6 +27,31 @@ function check(name, fn) {
 
 console.log('solver.test.js\n');
 
+check('detecta uma casa sem candidatos mesmo no fim da grade', () => {
+  const g = toGrid('0'.repeat(71) + '9123456780');
+  assert.strictEqual(validateGrid(g), true);
+  assert.strictEqual(solveSudoku(g), null);
+});
+
+check('rejeita dimensões e valores inválidos sem lançar exceção', () => {
+  for (const value of [10, -1, 1.5, NaN, '5', undefined]) {
+    const g = toGrid(solution);
+    g[0][0] = value;
+    assert.strictEqual(validateGrid(g), false);
+    assert.strictEqual(solveSudoku(g), null);
+  }
+  for (const g of [null, [], toGrid(solution).slice(1), Array(9), Array(9).fill(Array(10).fill(0))]) {
+    assert.strictEqual(validateGrid(g), false);
+    assert.strictEqual(solveSudoku(g), null);
+  }
+});
+
+check('solveSudoku rejeita uma grade cheia com repetição', () => {
+  const g = toGrid(solution);
+  g[0][0] = g[0][1];
+  assert.ok(solveSudoku(g) === null, 'aceitou uma solução inválida');
+});
+
 check('validateGrid aceita um gabarito correto', () => {
   assert.strictEqual(validateGrid(toGrid(solution)), true);
 });

@@ -200,8 +200,10 @@ async function cwFill(answer, opts) {
   let ok = 0, erros = [];
   let palavraAtual = -1, contadorPalavra = 0;
   for (const item of fila) {
+    window.__g1Run?.progress?.(contadorPalavra, fila.length, 'casas');
     const d = human ? Math.round((180 + Math.random() * 260) / speed) : Math.round(45 / speed);
     await sleepMs(d);
+    await window.__g1Run?.checkpoint();
     const lido = await cwTypeInto(item.cell, item.letra);
     if (lido === item.letra) ok++;
     else erros.push({ col: item.col, row: item.row, quer: item.letra, ficou: lido });
@@ -210,7 +212,7 @@ async function cwFill(answer, opts) {
     if (human && contadorPalavra % 4 === 0) await sleepMs(Math.round((450 + Math.random() * 700) / speed));
   }
 
-  return { success: true, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
+  return { success: erros.length === 0, preenchidas: ok, total: fila.length, erros, strategy: 'crossword' };
 }
 
 /** Extrai o quadro no formato 9x9/矩形 usado pelo popup (para o mini-preview). */

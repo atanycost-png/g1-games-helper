@@ -7,17 +7,9 @@
  *    <g transform="translate(col row)"> com um <text> folha (a letra).
  *    O viewBox é "-0.5 -0.5 12 12" (1 unidade = 1 célula).
  *
- *  • O jogador marca uma palavra ARRASTANDO o mouse (mousedown → mousemove →
- *    mouseup) sobre as células. O handler do jogo lê `event.offsetX/offsetY`
- *    (NÃO clientX/clientY) e calcula:
- *        col = floor(offsetX / (largura * 1.2) * 12)
- *    O `×1.2` compensa o devicePixelRatio do Chrome/Edge.
- *
- *  • É Svelte 5 com EVENT DELEGATION: `Q("mousedown", I, Tt)`, `Q("mousemove",
- *    I, y)`, `Q("mouseup", I, wt)`. Eventos sintéticos (dispatchEvent, inclusive
- *    os do CDP) NÃO acionam a seleção — testado de todas as formas. Por isso
- *    NÃO automatizamos a marcação: DESTACAMOS as respostas na grade e o jogador
- *    marca com o mouse (decisão de projeto: "só deixar as palavras em highlight").
+ *  • No modo Resolver o mousedown inicia o gesto, mas é o PRIMEIRO mousemove
+ *    que escolhe a casa inicial. Confirmação: .suggestion.matched do site.
+ *    O modo assistido só destaca e não dispara eventos.
  *
  *  • O GABARITO vem do JSON ESTÁTICO do próprio site — mesma origem, portanto
  *    `fetch` simples, sem CORS, sem permissão extra, sem nada rodando no PC:
@@ -278,6 +270,58 @@
 
     return { ok: true, palavras: palavras.length, marcadas: postos, faltou: faltou, svg: svg };
   };
+
+  WS.play = async function (palavras, opts = {}) {
+    let marcadas = 0;
+    const fail = erro => ({ ok: false, marcadas, erro });
+    const svg = WS.findSvg();
+    if (!svg || !palavras.length) return fail('Grade ou palavras ausentes');
+    const norm = s => WS.norm(s).replace(/\s+/g, '');
+    const suggestion = word => [...document.querySelectorAll('.suggestion')]
+      .find(el => norm(el.textContent) === norm(word));
+    const matched = word => suggestion(word)?.classList.contains('matched');
+    // Verifica todo o roteiro antes de alterar a partida.
+    for (const { palavra, casas } of palavras) {
+      const text = casas.map(c => WS.gDe(svg, ...c)?.querySelector('text')?.textContent).join('');
+      if (!suggestion(palavra) || norm(text) !== norm(palavra)) {
+        return fail('Grade diferente do gabarito. Recarregue a página.');
+      }
+    }
+    WS.clear();
+    const speed = opts.speed || 1;
+    for (const { palavra, casas } of palavras) {
+      await window.__g1Run?.checkpoint();
+      window.__g1Run?.progress?.(marcadas, palavras.length, 'palavras');
+      if (matched(palavra)) { marcadas++; continue; }
+      if (!svg.isConnected || !svg.getScreenCTM()) return fail('Grade indisponível');
+      const mouse = (type, cell) => {
+        const point = new DOMPoint(...cell).matrixTransform(svg.getScreenCTM());
+        svg.dispatchEvent(new MouseEvent(type, {
+          bubbles: true, cancelable: true, view: window, buttons: type === 'mouseup' ? 0 : 1,
+          clientX: point.x, clientY: point.y
+        }));
+      };
+      let pos = casas[0];
+      mouse('mousedown', pos);
+      try {
+        for (const cell of casas) {
+          await window.__g1Run?.checkpoint();
+          pos = cell;
+          mouse('mousemove', pos);
+          if (opts.human !== false) await sleep((35 + Math.random() * 45) / speed);
+        }
+      } finally {
+        mouse('mouseup', pos);
+      }
+      for (let i = 0; i < 24 && !matched(palavra); i++) await sleep(50);
+      if (!matched(palavra)) return fail('O jogo não confirmou ' + palavra + '. Tente Só mostrar.');
+      marcadas++;
+      window.__g1Run?.progress?.(marcadas, palavras.length, 'palavras');
+      if (opts.human !== false) await sleep((300 + Math.random() * 250) / speed);
+    }
+    return { ok: true, marcadas };
+  };
+  window.wsPlay = WS.play;
 
   WS.CORES = CORES;
   window.__g1Wordsearch = WS;

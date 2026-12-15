@@ -185,6 +185,7 @@
       let ultimo = -1;
       while (!parar) {
         await sleep(1500);
+        if (parar) break;
         const c = achadas();
         if (c !== ultimo) { ultimo = c; desenhar(); }
       }
@@ -389,6 +390,7 @@
    * `gd` é a detecção do content.js (pode vir nulo e é re-detectada aqui).
    */
   R.revelar = async function (gd, opts) {
+    R.limparTudo(true);
     await window.gcFecharBloqueios(5);
     const g = gd || (window.__g1Helper ? await window.__g1Helper.detectGridWithRetry(6000) : null);
     if (!g) return { ok: false, erro: 'nenhum jogo detectado' };
@@ -414,9 +416,96 @@
 
   /** Remove todas as marcas (modo assistido) e, se pedido, o painel. */
   R.limparTudo = function (fecharPainel) {
+    document.getElementById('__g1_hint')?.remove();
+    window.wsClear?.();
     if (R._soletraParar) R._soletraParar();
     limpar(document);
     if (fecharPainel && typeof window.gcPainelFechar === 'function') window.gcPainelFechar();
+    return { ok: true };
+  };
+
+  // Uma dica por vez. Nunca envie a lista completa ao popup.
+  async function hints(g) {
+    const at = (row, col) => `Linha ${row} · Coluna ${col}`;
+    switch (g.strategy) {
+      case 'dito': {
+        const answer = await window.__g1Dito.palavraDeHoje();
+        if (answer.erro) throw Error(answer.erro);
+        return Array.from(answer.palavra, (letter, i) => [`Letra ${i + 1}`, letter]);
+      }
+      case 'soletra': {
+        const puzzle = await window.__g1Soletra.loadPuzzle();
+        return puzzle.word_list.map(w => [w.pangram ? 'Pangrama' : 'Palavra', w.word]);
+      }
+      case 'combinado': {
+        const game = window.__g1Combinado;
+        const groups = game.grupos(await game.loadPuzzle());
+        return groups.flatMap((group, i) => group.palavras.map(word => [`Grupo ${i + 1}`, word]));
+      }
+      case 'labirinto': {
+        const game = window.__g1Labirinto;
+        const puzzle = await game.loadPuzzle();
+        return Array.from(game.direcoes(puzzle.solution_path), (arrow, i) => [`Passo ${i + 1}`, arrow]);
+      }
+      case 'wordsearch': {
+        const found = [...document.querySelectorAll('.suggestion.matched')].map(s => window.gcNorm(s.textContent));
+        return window.wsSolve(await window.wsLoadPuzzle())
+          .filter(w => !found.includes(window.gcNorm(w.palavra)))
+          .map(w => [at(w.casas[0][1] + 1, w.casas[0][0] + 1), w.palavra]);
+      }
+      case 'crossword': {
+        const { sol } = await window.cwLoadAnswer();
+        return g.cells.filter(c => !c.valor && sol[`${c.col},${c.row}`])
+          .map(c => [at(c.row + 1, c.col + 1), sol[`${c.col},${c.row}`]]);
+      }
+      default: {
+        const grid = window.__g1Helper.solutionFor(g);
+        if (!grid) throw Error('Confira os números preenchidos.');
+        return g.cells.filter(c => !c.given && c.value === 0)
+          .map(c => [at(c.row, c.col), grid[c.row - 1][c.col - 1]]);
+      }
+    }
+  }
+
+  window.g1Hint = async function (g) {
+    if (!g) return { ok: false, erro: 'Abra a partida antes de pedir uma dica.' };
+    const items = await hints(g);
+    R.limparTudo(true);
+    if (!items.length) return { ok: false, erro: 'Não há mais dicas disponíveis.' };
+    const host = document.createElement('div');
+    host.id = '__g1_hint';
+    host.style.cssText = 'position:fixed;left:12px;bottom:14px;z-index:2147483647';
+    const root = host.attachShadow({mode:'open'});
+    const box = document.createElement('section');
+    box.style.cssText = 'background:#171923;color:#e9ebf2;font:14px system-ui;border-radius:16px;padding:14px;width:min(244px,calc(100vw - 54px));box-shadow:0 4px 20px #0004';
+    root.append(box);
+    window.g1Dock?.(host, box, 'Dicas');
+    const label = document.createElement('div');
+    label.style.color = '#b6c1cf';
+    const value = document.createElement('strong');
+    value.style.cssText = 'display:block;color:#4ecdc4;font-size:25px;margin:6px 0 12px;overflow-wrap:anywhere';
+    value.setAttribute('aria-live','polite');
+    const next = document.createElement('button');
+    const close = document.createElement('button');
+    for (const btn of [next,close]) {
+      btn.style.cssText = 'font:600 14px system-ui;color:white;background:#34394c;padding:10px;border:0;border-radius:8px;margin-right:6px;cursor:pointer';
+    }
+    close.textContent = 'Fechar';
+    close.onclick = () => host.remove();
+    let index = 0;
+    function show() {
+      const [title, answer] = items[index++];
+      window.g1History?.add(g.strategy, 'hint');
+      label.textContent = `${title}  ·  ${index}/${items.length}`;
+      value.textContent = answer;
+      next.disabled = index === items.length;
+      next.textContent = next.disabled ? 'Última dica' : 'Próxima dica';
+      next.style.opacity = next.disabled ? '.65' : '1';
+    }
+    next.onclick = show;
+    box.append(label, value, next, close);
+    document.body.append(host);
+    show();
     return { ok: true };
   };
 

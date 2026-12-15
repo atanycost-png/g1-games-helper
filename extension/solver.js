@@ -11,68 +11,83 @@
  * e ainda mutava a entrada (o bug de "detecta o tabuleiro mas não resolve").
  */
 
-function solveSudoku(grid) {
-  // Cópia profunda PRIMEIRO: todo o backtracking acontece aqui.
-  const g = grid.map(row => row.slice());
+function boxIndex(r, c) {
+  return Math.floor(r / 3) * 3 + Math.floor(c / 3);
+}
 
-  function isValid(row, col, num) {
-    for (let c = 0; c < 9; c++) if (g[row][c] === num) return false;
-    for (let r = 0; r < 9; r++) if (g[r][col] === num) return false;
-    const br = 3 * Math.floor(row / 3);
-    const bc = 3 * Math.floor(col / 3);
-    for (let r = br; r < br + 3; r++) {
-      for (let c = bc; c < bc + 3; c++) {
-        if (g[r][c] === num) return false;
-      }
+// Cada bit representa um dígito já usado na linha, coluna ou bloco.
+function sudokuMasks(grid) {
+  if (!Array.isArray(grid) || grid.length !== 9) return null;
+  const rows = new Uint16Array(9);
+  const cols = new Uint16Array(9);
+  const boxes = new Uint16Array(9);
+  for (let r = 0; r < 9; r++) {
+    if (!Array.isArray(grid[r]) || grid[r].length !== 9) return null;
+    for (let c = 0; c < 9; c++) {
+      const n = grid[r][c];
+      if (n === 0) continue;
+      if (!Number.isInteger(n) || n < 1 || n > 9) return null;
+      const bit = 1 << n;
+      const b = boxIndex(r, c);
+      if ((rows[r] | cols[c] | boxes[b]) & bit) return null;
+      rows[r] |= bit;
+      cols[c] |= bit;
+      boxes[b] |= bit;
     }
-    return true;
   }
-
-  function solve() {
-    for (let r = 0; r < 9; r++) {
-      for (let c = 0; c < 9; c++) {
-        if (g[r][c] === 0) {
-          for (let num = 1; num <= 9; num++) {
-            if (isValid(r, c, num)) {
-              g[r][c] = num;
-              if (solve()) return true;
-              g[r][c] = 0;
-            }
-          }
-          return false;
-        }
-      }
-    }
-    return true;
-  }
-
-  return solve() ? g : null;
+  return { rows, cols, boxes };
 }
 
 function validateGrid(grid) {
+  return sudokuMasks(grid) !== null;
+}
+
+function solveSudoku(grid) {
+  const masks = sudokuMasks(grid);
+  if (!masks) return null;
+  const { rows, cols, boxes } = masks;
+  const g = grid.map(row => row.slice());
+  const empty = [];
   for (let r = 0; r < 9; r++) {
     for (let c = 0; c < 9; c++) {
-      if (grid[r][c] !== 0) {
-        const num = grid[r][c];
-        grid[r][c] = 0;
-        for (let c2 = 0; c2 < 9; c2++) {
-          if (c2 !== c && grid[r][c2] === num) { grid[r][c] = num; return false; }
-        }
-        for (let r2 = 0; r2 < 9; r2++) {
-          if (r2 !== r && grid[r2][c] === num) { grid[r][c] = num; return false; }
-        }
-        const br = 3 * Math.floor(r / 3);
-        const bc = 3 * Math.floor(c / 3);
-        for (let r2 = br; r2 < br + 3; r2++) {
-          for (let c2 = bc; c2 < bc + 3; c2++) {
-            if ((r2 !== r || c2 !== c) && grid[r2][c2] === num) { grid[r][c] = num; return false; }
-          }
-        }
-        grid[r][c] = num;
-      }
+      if (!g[r][c]) empty.push({ r, c, b: boxIndex(r, c) });
     }
   }
-  return true;
+
+  function solve() {
+    // Prioriza a casa com menos opções. Zero opções invalida o ramo.
+    let best = null, options = 0, min = 10;
+    for (const cell of empty) {
+      const { r, c, b } = cell;
+      if (g[r][c]) continue;
+      const bits = 0x3fe & ~(rows[r] | cols[c] | boxes[b]); // bits 1 a 9
+      if (!bits) return false;
+      let count = 0;
+      for (let x = bits; x; x &= x - 1) count++;
+      if (count < min) {
+        best = cell;
+        options = bits;
+        min = count;
+      }
+    }
+    if (!best) return true;
+    const { r, c, b } = best;
+    for (; options; options &= options - 1) {
+      const bit = options & -options;
+      g[r][c] = Math.log2(bit);
+      rows[r] |= bit;
+      cols[c] |= bit;
+      boxes[b] |= bit;
+      if (solve()) return true;
+      rows[r] &= ~bit;
+      cols[c] &= ~bit;
+      boxes[b] &= ~bit;
+      g[r][c] = 0;
+    }
+    return false;
+  }
+
+  return solve() ? g : null;
 }
 
 if (typeof window !== 'undefined') {

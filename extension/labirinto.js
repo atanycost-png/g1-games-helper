@@ -153,20 +153,29 @@
       clientX: pt.x, clientY: pt.y, button: 0, buttons: buttons
     });
 
-    cv.dispatchEvent(mk('mousedown', p.casas[0], 1));
-    await window.gcSleep(120);
-    for (let i = 1; i < p.casas.length; i++) {
-      const a = p.casas[i - 1], b = p.casas[i];
-      for (let s = 1; s <= (opts.fast ? 1 : 5); s++) {
-        cv.dispatchEvent(mk('mousemove', {
-          x: Math.round(a.x + (b.x - a.x) * s / 5),
-          y: Math.round(a.y + (b.y - a.y) * s / 5)
-        }, 1));
-        if (!opts.fast) await window.gcSleep(22);
+    await window.__g1Run?.checkpoint();
+    let pos = p.casas[0];
+    cv.dispatchEvent(mk('mousedown', pos, 1));
+    try {
+      await window.gcSleep(120);
+      const steps = opts.fast ? 1 : 5;
+      for (let i = 1; i < p.casas.length; i++) {
+        const a = p.casas[i - 1], b = p.casas[i];
+        for (let s = 1; s <= steps; s++) {
+          await window.__g1Run?.checkpoint();
+          pos = {
+            x: Math.round(a.x + (b.x - a.x) * s / steps),
+            y: Math.round(a.y + (b.y - a.y) * s / steps)
+          };
+          cv.dispatchEvent(mk('mousemove', pos, 1));
+          window.__g1Run?.progress?.((i - 1) * steps + s, (p.casas.length - 1) * steps, 'passos');
+          if (!opts.fast) await window.gcSleep(22 / (opts.speed || 1));
+        }
       }
+      await window.gcSleep(150);
+    } finally {
+      cv.dispatchEvent(mk('mouseup', pos, 0));
     }
-    await window.gcSleep(150);
-    cv.dispatchEvent(mk('mouseup', p.casas[p.casas.length - 1], 0));
     await window.gcSleep(1400);
 
     const depois = L.display();
@@ -176,7 +185,7 @@
     await L.painel(progresso ? 'traço aplicado — confira a tela' : 'o jogo não aceitou o traço sintético');
 
     return {
-      ok: progresso, game: 'labirinto', word: p.word, clue: p.clue,
+      ok: completo, game: 'labirinto', word: p.word, clue: p.clue,
       display: depois, completo: completo,
       precisaCdp: !progresso,        // ← o popup decide usar chrome.debugger
       plano: p
